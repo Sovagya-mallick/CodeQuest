@@ -9,3 +9,4 @@ Design stage: no application code yet.
 ## Docs
 
 - [High-Level Design](docs/HLD.md)
+- [Low-Level Design](docs/LLD.md)
