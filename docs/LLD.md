@@ -20,7 +20,8 @@ This document describes **how** to build what the HLD describes. When the two di
 | Language | TypeScript everywhere | TS 5.x, `strict: true` |
 | Monorepo | pnpm workspaces + Turborepo | |
 | Frontend | Next.js (App Router) + React | Next 15+ |
-| Styling / UI | Tailwind CSS + shadcn/ui (Radix primitives) | |
+| UI components | **Astryx** design system by Meta (`@astryxdesign/core` + a custom CodeQuest theme), see section 13.2 | Beta: pin exact versions |
+| Styling | Tailwind CSS (layout and custom game UI) alongside StyleX (Astryx's styling engine) | Tailwind 4 |
 | Animation | Framer Motion (UI), Lottie (Pip the fox) | |
 | Client data | TanStack Query (server state), Zustand (lesson player state) | |
 | Backend API | NestJS (REST) | Node 22 LTS |
@@ -47,7 +48,8 @@ This document describes **how** to build what the HLD describes. When the two di
 CodeQuest/
 ├── apps/
 │   ├── web/                    # Next.js frontend (PWA)
-│   │   ├── app/                # routes (see section 9)
+│   │   ├── app/                # routes (see section 13)
+│   │   ├── astryx-themes/      # CodeQuest Astryx theme (section 13.2)
 │   │   ├── components/
 │   │   ├── features/           # feature folders: onboarding, import, path, lesson, puzzles, library, profile
 │   │   ├── lib/                # api client, auth helpers, formatting
@@ -69,7 +71,7 @@ CodeQuest/
 │   │       ├── puzzles/        # puzzle generators
 │   │       └── prompts/        # prompt templates (versioned)
 │   ├── db/                     # Prisma schema, migrations, seed script
-│   └── config/                 # shared eslint, tsconfig, tailwind preset
+│   └── config/                 # shared eslint and tsconfig
 ├── docs/                       # HLD.md, LLD.md
 ├── docker-compose.yml          # postgres, redis, minio for local development
 ├── turbo.json
@@ -1326,13 +1328,90 @@ When paths are exported as CSV (`/me/export`), every cell starting with `=`, `+`
 | `/settings` | Profile, daily goal, reminders, hearts on/off, time zone, export, delete account | yes |
 | `/admin/reports` | Moderation queue | admin |
 
-### 13.2 Structure and state
+### 13.2 UI foundation: Astryx
+
+[Astryx](https://astryx.atmeta.com/) is Meta's open-source (MIT) React design system: accessible, themeable components with dark mode, built on React 19 and StyleX. CodeQuest uses it for standard interface elements, with a custom theme on top. The Duolingo-style game interface is built by us (see "What is custom" below).
+
+**Status: beta.** Expect breaking changes between versions. The rules below keep that risk small.
+
+#### Packages
+
+| Package | Purpose |
+|---|---|
+| `@astryxdesign/core` | Components, theme system, CSS reset and base styles |
+| `@stylexjs/stylex` | Peer dependency (Astryx's styling engine) |
+| `@astryxdesign/theme-neutral` | Starting point for the CodeQuest theme |
+| `@astryxdesign/cli` (dev dependency) | Component docs, templates, themes, upgrade codemods, docs for AI coding tools |
+| `@astryxdesign/build` (only if needed) | Build plugin, needed only if we compile StyleX from source |
+
+Requires `react` and `react-dom` ≥ 19 (Next.js 15+ meets this).
+
+#### Setup (MVP step 1)
+
+1. Install: `pnpm add @astryxdesign/core @stylexjs/stylex @astryxdesign/theme-neutral` and `pnpm add -D @astryxdesign/cli` in `apps/web`.
+2. Run `npx @astryxdesign/cli init` in `apps/web`. It writes `AGENTS.md` (and updates `CLAUDE.md` if one exists), so AI coding tools get Astryx's component docs. Commit these files.
+3. In `app/globals.css`, declare the cascade layer order **first**, then import Astryx and Tailwind. Astryx puts its reset in `@layer reset` and its components in `@layer astryx-base`; later layers and unlayered styles override it. So Tailwind utilities come last and can adjust Astryx components:
+   ```css
+   @layer theme, base, reset, astryx-base, components, utilities;
+   @import '@astryxdesign/core/reset.css';
+   @import '@astryxdesign/core/astryx.css';
+   @import 'tailwindcss';
+   ```
+   Tailwind's own reset (preflight, in `base`) and Astryx's reset overlap. Keep Astryx's reset and check during the spike whether Tailwind's preflight should be turned off. Follow Astryx's official **Next.js + Tailwind** example (listed in the Astryx docs; the examples live under `apps/` in the Astryx GitHub repo) wherever it differs from this list.
+4. In `app/layout.tsx`, wrap the app in Astryx's theme provider:
+   ```tsx
+   import { Theme } from '@astryxdesign/core/theme';
+   import { themes, defaultThemeSlug } from '@/astryx-themes';
+   // <Theme theme={themes[defaultThemeSlug]}>{children}</Theme>
+   ```
+5. Import components by path, which keeps bundles small: `import { Button } from '@astryxdesign/core/Button';`.
+
+**Spike (part of MVP step 1, about 1 day).** Build the onboarding screen and the settings screen with Astryx, in light and dark mode, and check:
+- the production build works on Vercel
+- Tailwind and Astryx styles don't conflict
+- how Astryx components behave with React Server Components (which ones need `'use client'`)
+- the first-load JS budget (section 13.7)
+
+If the spike fails, fall back to **shadcn/ui** (Tailwind + Radix primitives). Because of the wrapper rule below, only `components/ui/` would change.
+
+#### CodeQuest theme
+
+Create the theme in `apps/web/astryx-themes/`, starting from `theme-neutral` (`npx @astryxdesign/cli theme add neutral`, then edit the tokens). Use `npx @astryxdesign/cli docs tokens` for the token list.
+
+| Token group | CodeQuest direction |
+|---|---|
+| Colour | Brand primary (fox orange, Pip's colour), success green, error red, streak/XP gold, neutral greys; light and dark variants |
+| Shape | Large, friendly corner radius on buttons and cards |
+| Typography | Rounded, bold display font for headings and numbers (XP, streak); readable body font (via `next/font`) |
+| Elevation | A chunky "bottom border" look for primary buttons (the pressable, game-like feel) |
+| Motion | Short, springy durations; respect `prefers-reduced-motion` |
+
+The theme tokens are also exposed as CSS variables for Tailwind (`@theme` in Tailwind 4), so custom game components use the same colours and radii as Astryx components.
+
+#### What comes from Astryx and what is custom
+
+| From Astryx | Custom (Tailwind + Framer Motion, using theme tokens) |
+|---|---|
+| Buttons, inputs, selects, checkboxes, switches, forms | Lesson cards (MCQ, true/false, fill in the blank, flashcard flip) |
+| Dialogs, menus, toasts, tooltips, tabs | Winding path of lesson nodes on `/learn` |
+| Onboarding, auth, settings, profile, "My paths" screens | Feedback bottom sheet with green/red states and sounds |
+| File upload area and issue tables on the import screen | Progress bar, hearts, streak flame, XP counter, daily goal ring |
+| Library and shared path pages | Completion and celebration screens, Pip animations (Lottie) |
+| Admin reports page (Astryx dashboard templates) | Puzzle boards (match pairs, scramble, timers) |
+
+#### Rules
+- **Wrap Astryx components that we use often** in our own components in `components/ui/` (for example `components/ui/Button.tsx` re-exports Astryx's Button with CodeQuest defaults). Feature code imports from `components/ui/`, never from `@astryxdesign/*` directly. An Astryx breaking change, or a fallback to another library, then only touches one folder. This is enforced with an ESLint `no-restricted-imports` rule.
+- **Pin exact versions** (no `^`). Upgrade on purpose with `npx @astryxdesign/cli upgrade --from <old version> --apply`, then run the Playwright suite and check the screens visually before merging.
+- Don't use Astryx's `@canary`-only packages (charts, vega) in production. Use a stable chart library for the profile heat map if needed.
+- Customize with the theme and `className` first. Never override Astryx's internal class names, because they can change between versions.
+
+### 13.3 Structure and state
 - **Server state:** TanStack Query, with one query key per resource (`['me','stats']`, `['path', id]`, `['import', id]` polled while `processing`).
 - **Lesson player state:** a Zustand store (`currentCard`, `phase: 'answering' | 'feedback' | 'done'`, `selectedAnswer`, `hearts`, `progress`). The server is the source of truth; the store only holds UI state, and after a reload the session resumes with `GET /sessions/{id}`.
 - **Optimistic UI:** after each answer, play the feedback animation as soon as the response arrives (typically < 150 ms). Show a small spinner only if it takes longer than 300 ms.
 - **Auth:** the access token is kept in memory only (never localStorage). A refresh runs silently on a 401 and on page load, through `/auth/refresh` with the cookie.
 
-### 13.3 Lesson player components
+### 13.4 Lesson player components
 
 ```
 LessonPlayer
@@ -1347,21 +1426,23 @@ LessonPlayer
 └── CompletionScreen (Pip celebration, XP breakdown, streak flame, daily goal ring, unlocked items, achievements)
 ```
 
+The lesson player is custom (section 13.2) but uses theme tokens throughout; Astryx supplies the close-confirmation dialog, the report dialog, and the text input inside `FillBlankCard`.
+
 Keyboard shortcuts throughout (Enter = check/continue). Feedback uses colour **plus** an icon and text, never colour alone. Respects `prefers-reduced-motion`.
 
-### 13.4 Pip the fox
+### 13.5 Pip the fox
 - Lottie animations: `idle`, `happy`, `cheer` (lesson complete), `encourage` (after a wrong answer), `worried` (streak at risk), `sleep` (no activity today), `wave` (onboarding).
 - `PipMessages` (`packages/shared/src/pip/messages.ts`): scripted lines per moment with variables (`{name}`, `{streak}`, `{xp}`), chosen randomly and never repeated twice in a row. Used on screens and in notifications.
 - Animations are lazy-loaded (they're not needed for the first paint).
 
-### 13.5 PWA
+### 13.6 PWA
 - `manifest.webmanifest` (name, icons, theme colour, `display: standalone`), installable on phones and desktops.
 - Service worker (Serwist): precache the app shell and static assets. API calls are network-only (no offline lessons in v1). Show an offline page when there's no connection.
 - Web push handled in the service worker (section 9).
 
-### 13.6 Performance targets
+### 13.7 Performance targets
 - Lighthouse performance ≥ 90 on mobile for `/learn`.
-- First load JS for `/learn` < 200 KB gzipped (the lesson player and Lottie are split into separate chunks).
+- First load JS for `/learn` < 200 KB gzipped, Astryx included (per-component imports; the lesson player and Lottie are split into separate chunks). Checked in CI with a bundle-size report.
 - Images through `next/image`; fonts via `next/font`.
 
 ---
@@ -1439,7 +1520,7 @@ Each step ends in something that can be demonstrated.
 
 | # | Step | Includes |
 |---|---|---|
-| 1 | Foundations | Monorepo, docker-compose, Prisma schema (sections 3.1–3.3, plus progress, sessions, XP, daily activity and streak tables), CI, deploy pipeline |
+| 1 | Foundations | Monorepo, docker-compose, Prisma schema (sections 3.1–3.3, plus progress, sessions, XP, daily activity and streak tables), CI, deploy pipeline, **Astryx setup + spike + first CodeQuest theme** (section 13.2) |
 | 2 | Auth | Signup/login, Google, refresh tokens, `/me` |
 | 3 | Onboarding + prompt | Onboarding screens, draft path, prompt v1, copy button |
 | 4 | CSV import | `packages/shared/csv` with fixtures, upload/paste, issues + fix-it prompt, preview, confirm |
