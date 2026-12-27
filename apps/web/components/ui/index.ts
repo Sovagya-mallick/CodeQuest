@@ -5,6 +5,7 @@
 // Components are re-exported as-is until CodeQuest needs different defaults;
 // then the re-export becomes a small wrapper component in this folder.
 
+export { AlertDialog } from '@astryxdesign/core/AlertDialog';
 export { Banner } from '@astryxdesign/core/Banner';
 export { Button } from '@astryxdesign/core/Button';
 export { Card } from '@astryxdesign/core/Card';

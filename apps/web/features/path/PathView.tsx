@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pip } from '@/components/pip/Pip';
 import { Banner, Button, Heading, HStack, ProgressBar, Text, VStack } from '@/components/ui';
 import { FullPageSpinner } from '@/features/auth/AuthShell';
+import { startSession } from '@/features/lesson/start';
 import { ApiError, api } from '@/lib/api';
 import { unitColor, waveOffset } from './unit-colors';
 
@@ -294,17 +295,10 @@ function LessonCard({ section, onClose }: { section: PathTreeSection; onClose: (
           </Text>
         </VStack>
         {section.state !== 'locked' ? (
-          <VStack gap={1}>
-            <Button
-              label={section.state === 'completed' ? 'Practise again' : 'Start lesson'}
-              variant="primary"
-              width="100%"
-              isDisabled
-            />
-            <Text type="supporting" color="secondary">
-              Lessons arrive in the next build step.
-            </Text>
-          </VStack>
+          <StartButton
+            label={section.state === 'completed' ? 'Practise again' : 'Start lesson'}
+            target={{ sectionId: section.id }}
+          />
         ) : null}
         <Button label="Close" variant="ghost" size="sm" onClick={onClose} />
       </VStack>
@@ -349,15 +343,65 @@ function CheckpointNode({
           aria-label="Checkpoint"
           className="w-72 rounded-xl border border-border bg-surface p-4 shadow-lg"
         >
-          <Text type="supporting" color="secondary">
-            {passed
-              ? 'Passed! The next unit is open.'
-              : unlocked
-                ? 'A test with questions from the whole unit. Score 70% or more to open the next unit. Checkpoints arrive with lessons in the next build step.'
-                : `Finish every lesson in ${topic.title} to unlock the checkpoint.`}
-          </Text>
+          <VStack gap={3}>
+            <Text type="supporting" color="secondary">
+              {passed
+                ? 'Passed! The next unit is open. Take it again any time for practice.'
+                : unlocked
+                  ? 'A test with questions from the whole unit. Score 70% or more to open the next unit.'
+                  : `Finish every lesson in ${topic.title} to unlock the checkpoint.`}
+            </Text>
+            {unlocked ? (
+              <StartButton
+                label={passed ? 'Practise checkpoint' : 'Start checkpoint'}
+                target={{ topicId: topic.id }}
+              />
+            ) : null}
+          </VStack>
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Starts a lesson or checkpoint session and opens the player. */
+function StartButton({
+  label,
+  target,
+}: {
+  label: string;
+  target: { sectionId: string } | { topicId: string };
+}) {
+  const router = useRouter();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      const session = await startSession(target);
+      router.push(`/lesson/${session.id}`);
+    } catch (e) {
+      setError(
+        e instanceof ApiError ? e.message : 'Could not start. Check your connection and try again.',
+      );
+      setStarting(false);
+    }
+  };
+  return (
+    <VStack gap={2}>
+      <Button
+        label={label}
+        variant="primary"
+        width="100%"
+        isLoading={starting}
+        onClick={() => void start()}
+      />
+      {error ? (
+        <p role="alert" className="text-sm text-text-error">
+          {error}
+        </p>
+      ) : null}
+    </VStack>
   );
 }

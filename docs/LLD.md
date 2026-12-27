@@ -1102,15 +1102,17 @@ Request and response schemas: `packages/shared/src/api/auth.ts`.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/sections/{id}/sessions` | Start a lesson → `SessionState` |
-| POST | `/topics/{id}/checkpoint-sessions` | Start a checkpoint |
+| POST | `/sections/{id}/sessions` | Start a lesson → `SessionState`. Locked section → 409 `SECTION_LOCKED`; draft or archived path → 409 `PATH_NOT_ACTIVE` |
+| POST | `/topics/{id}/checkpoint-sessions` | Start a checkpoint. Not every lesson of the topic completed → 409 `CHECKPOINT_LOCKED` |
 | POST | `/review/sessions` | Start a review [P2] |
 | GET | `/sessions/{id}` | Resume (after a page reload) → `SessionState` |
-| POST | `/sessions/{id}/answers` | `{ step, answer?, selfRating?, timeMs }` → `AnswerResult` |
-| POST | `/sessions/{id}/complete` | → `CompletionResult` |
-| POST | `/sessions/{id}/abandon` | |
+| POST | `/sessions/{id}/answers` | `{ step, answer?, selfRating?, timeMs }` → `AnswerResult`. `step` must be the session's cursor (409 `STEP_OUT_OF_ORDER`); an earlier step returns the stored result again. Wrong shape for the card → 400 `ANSWER_INVALID` |
+| POST | `/sessions/{id}/complete` | → `CompletionResult`. Before every card is answered → 409 `SESSION_NOT_FINISHED` |
+| POST | `/sessions/{id}/abandon` | 204 |
 
-Starting a session of the same kind while one is active **abandons** the older one.
+Starting a session of the same kind while one is active **abandons** the older one (the start locks the user row, so parallel starts never trip the one-active-session index). An active session past `expires_at` becomes `abandoned` on its next request (410 `SESSION_EXPIRED`). Answers lock the session row, so a double tap stores one answer and both requests get the same result.
+
+**As built in step 6** (types in `packages/shared/src/api/sessions.ts`, rules in `packages/shared/src/learning`): `SessionState` also carries `pathId`, `sectionId`, `topicId`, `title` and the stored `result`; cards carry `retry: true` on a retried question instead of `review` (review is P2); `AnswerResult` adds `answeredStep` and `retryAdded`. Until step 7, `CompletionResult` is `{ sessionId, kind, pathId, score, passed, correct, graded, crowns, crownGained, firstCompletion, unlocked, pathCompleted }`; XP, streak, daily goal and achievements join it in step 7. Note bodies are shown as plain text (line breaks kept), not Markdown.
 
 ```ts
 type SessionState = {
@@ -1283,7 +1285,7 @@ Cache-aside pattern: on a miss, compute and store. If Redis is unavailable, the 
 - Session completion: `SELECT … FOR UPDATE` on the session row; a second request waits, then sees `completed` and returns the stored result.
 - XP: the unique `(source, source_id)` constraint prevents double payment.
 - Gems: `UPDATE users SET gems = gems - 50 WHERE id = $1 AND gems >= 50 AND streak_freezes < 2` and check the affected row count. No read-then-write race.
-- Import confirm: `FOR UPDATE` on the import and the path.
+- Import confirm: `FOR UPDATE` on the path, then the import (section 5.5).
 
 ### 11.5 Leagues [P3] (outline)
 
@@ -1436,7 +1438,7 @@ Still to design (with the UI work):
 
 ### 13.3 Structure and state
 - **Server state:** TanStack Query, with one query key per resource (`['me','stats']`, `['path', id]`, `['import', id]` polled while `processing`).
-- **Lesson player state:** a Zustand store (`currentCard`, `phase: 'answering' | 'feedback' | 'done'`, `selectedAnswer`, `hearts`, `progress`). The server is the source of truth; the store only holds UI state, and after a reload the session resumes with `GET /sessions/{id}`.
+- **Lesson player state:** component state in `features/lesson/LessonPlayer.tsx` (`phase: loading | answering | feedback | completing | done | ended`, the current card, the draft answer, progress). The server is the source of truth; the client only holds UI state, and after a reload the session resumes with `GET /sessions/{id}`. (A Zustand store and TanStack Query were planned; plain state has been enough so far.)
 - **Optimistic UI:** after each answer, play the feedback animation as soon as the response arrives (typically < 150 ms). Show a small spinner only if it takes longer than 300 ms.
 - **Auth:** the access token is kept in memory only (never localStorage). A refresh runs silently on a 401 and on page load, through `/auth/refresh` with the cookie; parallel callers share one refresh request (`lib/api.ts`). `AuthProvider` holds the session; `RequireAuth` wraps signed-in pages and sends others to `/login?next=…`. This is UX only: the API checks every request.
 
@@ -1555,7 +1557,7 @@ Each step ends in something that can be demonstrated.
 | 3 | Onboarding + prompt ✅ done | Onboarding screens (with target date), draft path, prompt v1 (`packages/shared/src/prompts`), setup page with copy and "Copy & open ChatGPT / Claude / Gemini" buttons, paths list on the home page |
 | 4 | CSV import ✅ done | `packages/shared/src/csv` with fixtures, upload/paste, issues + fix-it prompt, preview, confirm (draft paths only; re-import is P2) |
 | 5 | Path view ✅ done | Path tree API + winding-road UI, unlock logic, My paths page (switch, archive, restore, delete) |
-| 6 | Lesson player | Session planner, grading, all 5 card types, feedback, completion screen |
+| 6 | Lesson player ✅ done | Session planner, grading, all 5 card types, feedback, completion screen, checkpoints, crowns and unlocks |
 | 7 | XP + streak + daily goal | XP events, daily activity, streak + rollover job, top bar, profile heat map |
 | 8 | Polish + launch | Pip animations and lines, landing page, PWA, Sentry/PostHog, Playwright suite |
 
