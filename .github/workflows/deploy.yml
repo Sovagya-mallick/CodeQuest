@@ -1,0 +1,61 @@
+name: Deploy
+
+# Runs after CI succeeds on main (staging) or prod (production). LLD section 14.
+# The web app deploys through Vercel's Git integration (project root: apps/web), not here.
+#
+# One-time setup in GitHub → Settings → Environments, for both "staging" and "production":
+#   secrets: DATABASE_URL, API_DEPLOY_HOOK_URL, WORKER_DEPLOY_HOOK_URL
+# The deploy hooks come from Render or Railway (one service each for api and worker,
+# both built from the repo's Dockerfile with APP=api / APP=worker).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, prod]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ github.event.workflow_run.head_branch == 'prod' && 'production' || 'staging' }}
+    concurrency:
+      group: deploy-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Migrations run before the new code goes live. They must stay backward-compatible
+      # with the version that is currently running (LLD section 14.3).
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "DATABASE_URL secret is not set; skipping."; exit 0; fi
+          pnpm db:deploy
+
+      - name: Trigger API and worker deploys
+        env:
+          API_HOOK: ${{ secrets.API_DEPLOY_HOOK_URL }}
+          WORKER_HOOK: ${{ secrets.WORKER_DEPLOY_HOOK_URL }}
+        run: |
+          for hook in "$API_HOOK" "$WORKER_HOOK"; do
+            if [ -n "$hook" ]; then curl -fsS -X POST "$hook" > /dev/null && echo "Triggered a deploy hook."; fi
+          done
+          if [ -z "$API_HOOK$WORKER_HOOK" ]; then echo "No deploy hooks set; skipping."; fi

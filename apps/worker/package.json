@@ -1,0 +1,38 @@
+{
+  "name": "@codequest/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CodeQuest background worker (NestJS standalone + BullMQ)",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json && concurrently -k -n tsc,worker -c blue,magenta \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch --env-file-if-exists=../../.env dist/main.js\"",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@codequest/shared": "workspace:*",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "bullmq": "6.9.3",
+    "ioredis": "6.2.0",
+    "nestjs-pino": "5.3.2",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@codequest/config": "workspace:*",
+    "@swc/core": "1.16.32",
+    "@types/node": "26.6.12",
+    "concurrently": "10.1.0",
+    "eslint": "9.39.5",
+    "pino-pretty": "13.2.0",
+    "typescript": "6.0.3",
+    "unplugin-swc": "2.0.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 runs dependency install scripts only for packages approved here.
+allowBuilds:
+  '@nestjs/core': true
+  '@prisma/engines': true
+  '@swc/core': true
+  esbuild: true
+  prisma: true
+  sharp: true
+  unrs-resolver: true
+  # Optional native speed-up for BullMQ's msgpack; it falls back to plain JavaScript.
+  msgpackr-extract: false

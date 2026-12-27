@@ -1,0 +1,16 @@
+{
+  "extends": "@codequest/config/tsconfig/nextjs.json",
+  "compilerOptions": {
+    "types": ["node", "react", "react-dom"],
+    "paths": { "@/*": ["./*"] }
+  },
+  "include": [
+    "next-env.d.ts",
+    "css.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": ["node_modules", ".next"]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@codequest/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CodeQuest web app (Next.js + Astryx)",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint .",
+    "theme:build": "astryx theme build src/themes/codequest/codequestTheme.ts"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.36",
+    "@astryxdesign/theme-neutral": "0.7.36",
+    "@codequest/shared": "workspace:*",
+    "@stylexjs/stylex": "0.19.2",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.36",
+    "@codequest/config": "workspace:*",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3"
+  }
+}
