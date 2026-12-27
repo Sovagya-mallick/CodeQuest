@@ -1,0 +1,9 @@
+topic_no,topic,subtopic_no,subtopic,section_no,section,item_type,question,option_a,option_b,option_c,option_d,answer,explanation,difficulty
+1,History,1,Ancient,1,Egypt,note,Egypt,,,,,"Egypt grew along the Nile.
+Pyramids were tombs.",,1
+1,History,1,Ancient,1,Egypt,mcq,"Which river? ""The"" one",Nile,Amazon,,,Nile,,1
+
+Here is the next part:
+topic_no,topic,subtopic_no,subtopic,section_no,section,item_type,question,option_a,option_b,option_c,option_d,answer,explanation,difficulty
+1,History,1,Ancient,2,Rome,note,Rome,,,,,Rome was founded on seven hills.,,1
+1,History,1,Ancient,2,Rome,flashcard,Rome's first emperor?,,,,,Augustus,,2

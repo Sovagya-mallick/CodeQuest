@@ -30,7 +30,7 @@ This document describes **how** to build what the HLD describes. When the two di
 | ORM / migrations | Prisma | |
 | Cache / queue | Redis | 7+ |
 | File storage | S3-compatible (Cloudflare R2 in production, MinIO locally) | |
-| CSV parsing | Papa Parse | |
+| CSV parsing | Own small RFC 4180 parser (`packages/shared/src/csv/parse.ts`) | Tolerant of AI output; no dependency |
 | Validation | Zod (shared between web, API and worker) | |
 | Auth | Own implementation: email + password and Google OAuth; JWT access token + rotating refresh token | argon2id and HS256 from Node's built-in `node:crypto` (no native add-ons, no JWT library) |
 | Email | Resend (or any SMTP provider) | |
@@ -233,7 +233,7 @@ CREATE TABLE imports (
   id              uuid PRIMARY KEY,
   user_id         uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   path_id         uuid NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
-  file_key        text NOT NULL,             -- object storage key of the raw upload
+  file_key        text,                      -- object storage key of the raw upload (not stored in the MVP)
   file_name       text NOT NULL,
   size_bytes      int  NOT NULL,
   prompt_version  text NOT NULL,             -- e.g. 'v1'
@@ -244,7 +244,8 @@ CREATE TABLE imports (
   warning_count   int NOT NULL DEFAULT 0,
   issues          jsonb,                     -- first 200 errors + warnings (section 5.3)
   preview         jsonb,                     -- tree summary for the preview screen
-  parsed_key      text,                      -- object storage key of the normalized JSON
+  parsed_key      text,                      -- object storage key of the normalized JSON (later)
+  parsed          jsonb,                     -- MVP: the normalized tree, kept until confirm/discard
   created_at      timestamptz NOT NULL DEFAULT now(),
   processed_at    timestamptz,
   confirmed_at    timestamptz
@@ -587,30 +588,24 @@ Each error code has a message template (section 5.3). Only errors are included, 
 
 ### 5.1 Upload endpoint
 
-`POST /api/v1/imports` (multipart/form-data)
+`POST /api/v1/imports?pathId=…&fileName=…` with the file, or the pasted text, as the **raw request body** (`Content-Type: text/csv`). This needs no multipart library; the browser sends the `File` object directly.
 
-| Field | Type | Notes |
-|---|---|---|
-| `pathId` | uuid | The learner's own draft or active path |
-| `file` | file | `.csv` or `.txt`; or use `text` instead |
-| `text` | string | Pasted CSV text (alternative to `file`) |
+Server steps (MVP):
+1. Auth check; the path's `owner_id` must be the caller (404 otherwise). Only **draft** paths take an upload for now (`PATH_HAS_CONTENT`; re-import is P2). Rate limit: 20 imports per user per day.
+2. Size: the `text/csv` body parser is limited to 5 MB → `413 PAYLOAD_TOO_LARGE` (JSON bodies keep the 100 KB default). Empty → `UPLOAD_EMPTY`. Any other content type → `415`.
+3. Sniff the content: it must decode as strict UTF-8 (a BOM is allowed) and contain no NUL bytes; otherwise `UPLOAD_NOT_TEXT`. The web app runs the same checks before uploading.
+4. Process **inline** (5,000 rows take well under a second) and insert the `imports` row as `ready_for_review` or `failed`, with issues, counts, preview and the normalized tree (`imports.parsed`).
 
-Server steps:
-1. Auth check; the path's `owner_id` must be the caller. Rate limit: 20 imports per user per day.
-2. Size check (5 MB) while streaming the request, **before** buffering it all. Reject with `413`.
-3. Sniff the content: it must decode as UTF-8 text (a BOM is allowed), and must not contain NUL bytes. Other encodings → `UPLOAD_NOT_TEXT`.
-4. Store the raw bytes at `imports/{userId}/{importId}/raw.csv` (private bucket; object storage keys are never derived from the file name).
-5. Insert the `imports` row (`status = processing`).
-6. If the size is ≤ 512 KB, process **inline** (synchronous, about 1,000 rows, under 1 s) and return the final status. Otherwise enqueue `import.process` (BullMQ) and return `202` with `status = processing`; the client polls `GET /imports/{id}` every 1 s.
+Later, when needed: keep the raw file in object storage (`imports/{userId}/{importId}/raw.csv`, keys never derived from the file name) and move very large files to a queued `import.process` job.
 
 ### 5.2 Processing pipeline
 
-Implemented as pure functions in `packages/shared/src/csv/`, called by the API (inline) or by the worker (queued):
+Implemented as pure functions in `packages/shared/src/csv/` (`processCsv`), called by the API:
 
 ```
 raw text
   → 1. clean        strip BOM; normalize line endings to \n; remove ``` fences and any text before the header line
-  → 2. parse        Papa.parse(text, { header: false, skipEmptyLines: 'greedy', delimiter: '' /* auto-detect , ; \t */ })
+  → 2. parse        own RFC 4180 parser; delimiter auto-detected (, ; tab); blank lines skipped
   → 3. header       find the header row; map aliases; drop repeated header rows that appear later (from "continue" parts)
   → 4. normalize    per row: trim, collapse whitespace, map synonyms, coerce numbers, normalize answers
   → 5. validate     per row (Zod) + across rows (consistency, structure)
@@ -631,7 +626,7 @@ raw text
 | `answer` | `correct_answer`, `back` |
 | `option_a`…`option_d` | `a`…`d`, `choice_a`…`choice_d`, `option_1`…`option_4` |
 
-The header row is the first row in which at least 8 cells match a canonical name or alias. Missing required columns → `HEADER_MISSING_COLUMN` (a file-level error; processing stops). Unknown columns → warning `HEADER_UNKNOWN_COLUMN`, and the column is ignored.
+The header row is the first row in which at least 8 cells match a canonical name or alias. Lines of prose between or after CSV parts (a single cell, e.g. "Here is the next part:") are skipped with the warning `TEXT_LINE_IGNORED`. Rows are numbered like a spreadsheet from the header (header = row 1; blank lines are not counted). Missing required columns → `HEADER_MISSING_COLUMN` (a file-level error; processing stops). Unknown columns → warning `HEADER_UNKNOWN_COLUMN`, and the column is ignored.
 
 **Step 4: value normalization**
 
@@ -661,6 +656,8 @@ Per row:
 | `FILL_BLANK_NO_GAP` | warning | the question has no `___`; the player shows the question with an answer box below it |
 | `TOO_LONG` | error | a value exceeds the limit in section 3.7 |
 | `OPTIONS_IGNORED` | warning | options on a non-mcq row |
+| `DIFFICULTY_INVALID` | warning | difficulty not recognized; set to 2 |
+| `EXTRA_CELLS` | warning | more cells than the header (usually a value with a comma that needed quotes) |
 
 Across rows:
 
@@ -674,6 +671,9 @@ Across rows:
 | `NUMBER_GAP` | warning | numbers skip (e.g. topics 1, 2, 4); order is kept and the numbers are renumbered |
 | `TOO_MANY_ROWS` | error | more than 5,000 data rows (file-level) |
 | `EMPTY_FILE` | error | no data rows (file-level) |
+| `HEADER_NOT_FOUND` | error | no row looks like the header (file-level) |
+
+Structure checks (`NAME_MISMATCH`, `SECTION_NO_QUESTIONS`) also look at rows that have other errors, so every problem is reported in one pass and one bad row doesn't cause follow-on errors.
 
 The file is **valid** if there are zero errors. Warnings are shown on the preview screen but don't block the import.
 
@@ -708,22 +708,24 @@ type ImportPreview = {
 };
 ```
 
-The full normalized tree is written to object storage (`parsed.json`, key in `imports.parsed_key`) so that confirming doesn't need to parse the file again.
+The full normalized tree is kept in `imports.parsed` (MVP; object storage later) so that confirming doesn't need to parse the file again. It is cleared when the import is confirmed, discarded or expired.
 
 ### 5.5 Confirm
 
 `POST /api/v1/imports/{id}/confirm`, allowed only when `status = ready_for_review` and the caller owns the import.
 
 In **one database transaction**:
-1. `SELECT … FOR UPDATE` on the import and the path (prevents a double confirm).
-2. Load `parsed.json`.
+1. `SELECT … FOR UPDATE` on the path, then on the import (prevents a double confirm). Always lock the path first: two confirms of different imports of the same path that locked in the other order deadlocked (Postgres 40P01) when each discarded the other's import.
+2. Load `imports.parsed`.
 3. If the path has no content yet (first import): bulk-insert topics, subtopics, sections (computing `path_order` by sorting on `topic_no, subtopic_no, section_no`) and items (computing `match_key`). Use `createMany` in batches of 1,000.
 4. If the path already has content: re-import (section 5.6).
 5. Update the path: `status = 'active'`, `version += 1`, and the counts.
 6. Unlock the first section for the owner (`section_progress` row for `path_order = 1`) if no progress exists.
 7. Import → `confirmed`. Any other `ready_for_review` imports for the same path → `discarded`.
 
-Then, outside the transaction, emit the analytics event `import_confirmed { promptVersion, rows, warnings }`.
+Confirming an already confirmed import returns the same `{ pathId }`. Ids are generated in the API (UUID v7) so all rows can be inserted with `createMany`. The `match_key` is `sha256(matchKeySource(...))`, hashed in the API so `packages/shared` stays free of Node APIs.
+
+Then, outside the transaction, emit the analytics event `import_confirmed { promptVersion, rows, warnings }` (with PostHog, step 8).
 
 `POST /api/v1/imports/{id}/discard` sets `status = discarded`. A daily job deletes the raw and parsed files of imports that are `failed`, `discarded` or `expired` and more than 7 days old. `ready_for_review` imports expire after 24 hours.
 
@@ -1077,10 +1079,10 @@ Request and response schemas: `packages/shared/src/api/auth.ts`.
 |---|---|---|
 | POST | `/onboarding` | `{ subject, goal, level, minutesPerDay, targetDate?, notes? }` → `{ pathId }`. `targetDate` must be between tomorrow and 3 years ahead in the learner's time zone (`TARGET_DATE_INVALID`); more than 10 open paths → 409 `PATH_LIMIT_REACHED` |
 | GET | `/paths/{id}/prompt` | `{ promptVersion, prompt, path }` (`path` = the path summary, for the setup page header) |
-| GET | `/paths` | `{ items }`: the learner's non-archived paths, newest first (progress % added in step 5) |
+| GET | `/paths` | `{ items }`: the learner's non-archived paths, newest first. `?archived=true` lists the archived ones instead |
 | GET | `/paths/{id}` | The path tree (section 10.3) |
-| PATCH | `/paths/{id}` | `{ subject?, status? ('active' ⇄ 'archived') }` |
-| POST | `/me/active-path` | `{ pathId }` |
+| PATCH | `/paths/{id}` | `{ subject?, status? ('active' ⇄ 'archived') }` → the path summary. Drafts cannot be archived or activated (409 `PATH_IS_DRAFT`). Archiving the current path clears `users.active_path_id`; restoring counts towards the 10-path limit (409 `PATH_LIMIT_REACHED`) |
+| POST | `/me/active-path` | `{ pathId }` → `Me`. Drafts → 409 `PATH_IS_DRAFT`, archived paths → 409 `PATH_ARCHIVED` |
 | DELETE | `/paths/{id}` | Delete the path and its progress |
 
 **Imports [MVP]**: `POST /imports`, `GET /imports/{id}`, `POST /imports/{id}/confirm`, `POST /imports/{id}/discard`, `GET /imports/{id}/fix-prompt` (section 5).
@@ -1155,27 +1157,31 @@ The correct answer of a question is **never** in `CardView` (only in `AnswerResu
 
 ### 10.3 Path tree response
 
+`GET /paths/{id}` (type `PathTree` in `packages/shared/src/api/path-tree.ts`):
+
 ```json
 {
-  "id": "…", "subject": "Data Structures & Algorithms", "status": "active",
-  "progress": { "completedSections": 12, "totalSections": 96, "percent": 13 },
+  "path": { "id": "…", "subject": "Data Structures & Algorithms", "status": "active", "isActive": true, "…": "the path summary" },
+  "progress": { "completedSections": 12, "totalSections": 96, "percent": 12 },
   "next": { "type": "section", "id": "…" },
   "topics": [
     {
       "id": "…", "position": 1, "title": "Arrays",
-      "checkpoint": { "unlocked": true, "passed": false },
+      "checkpoint": { "unlocked": false, "passed": false },
       "subtopics": [
         { "id": "…", "position": 1, "title": "Basics",
-          "sections": [ { "id": "…", "title": "What is an array", "state": "completed", "crowns": 2 },
-                        { "id": "…", "title": "Traversal", "state": "unlocked", "crowns": 0 },
-                        { "id": "…", "title": "Insertion", "state": "locked", "crowns": 0 } ] }
+          "sections": [ { "id": "…", "position": 1, "pathOrder": 1, "title": "What is an array", "state": "completed", "crowns": 2, "questionCount": 8 },
+                        { "id": "…", "position": 2, "pathOrder": 2, "title": "Traversal", "state": "unlocked", "crowns": 0, "questionCount": 6 },
+                        { "id": "…", "position": 3, "pathOrder": 3, "title": "Insertion", "state": "locked", "crowns": 0, "questionCount": 7 } ] }
       ]
     }
   ]
 }
 ```
 
-Built with 4 queries (topics, subtopics, sections, progress), joined in memory. Cached in Redis for 10 minutes; the cache is cleared on progress changes and imports (section 11.3).
+States come from `derivePathTree` (shared, unit-tested): a section is `unlocked` when it has a `section_progress` row and `completed` when that row is completed; a topic's checkpoint unlocks when all its sections are completed, and `passed` comes from `topic_progress`. `next` is the first unlocked section or open checkpoint in path order (`{ "type": "checkpoint", "topicId": "…" }`), or `null` when the path is finished. `percent` is rounded down. `questionCount` leaves out notes. A draft path returns its summary with no topics; the web app sends it to setup.
+
+Built with a few small queries (topics, subtopics, sections, question counts per section, section and topic progress), joined in memory. **Not cached yet:** the Redis cache (10 minutes, cleared on progress changes and imports, section 11.3) comes with the lesson player, when progress starts changing.
 
 ### 10.4 Rate limits
 
@@ -1331,12 +1337,12 @@ When paths are exported as CSV (`/me/export`), every cell starting with `=`, `+`
 | `/auth/callback` | Finishes Google sign-in (swaps the cookie for an access token, then goes to `next`) | no |
 | `/onboarding` | Steps: subject → goal → level → time → target date/notes | yes |
 | `/paths/[id]/setup` | Step 1: copy prompt (with "Open ChatGPT / Claude / Gemini" links) → step 2: upload file or paste text → step 3: preview/errors → confirm | yes |
-| `/learn` | Home: the active path drawn as a winding road of nodes; streak, XP, gems in the top bar (until step 5: a list of the learner's paths, with "Continue setup" for drafts) | yes |
-| `/learn/[pathId]` | A specific path | yes |
+| `/learn` | Home: the current path drawn as a winding road of nodes (streak, XP and gems join the top bar in step 7). Without a built current path: a list of the learner's paths, with "Continue setup" for drafts | yes |
+| `/learn/[pathId]` | A specific path's winding road (drafts redirect to setup) | yes |
 | `/lesson/[sessionId]` | Full-screen lesson player | yes |
 | `/practice` | Review queue + puzzles [P2] | yes |
 | `/puzzle/[sessionId]` | Puzzle player [P2] | yes |
-| `/paths` | My paths (switch, archive, delete, share settings) | yes |
+| `/paths` | My paths: make current, archive, restore, delete (with confirmation); share settings in P2 | yes |
 | `/library`, `/shared/[slug]` | Public library [P3], shared path page [P2] | no (copying needs login) |
 | `/profile` | Stats, activity heat map, achievements | yes |
 | `/settings` | Profile, daily goal, reminders, hearts on/off, time zone, export, delete account | yes |
@@ -1547,8 +1553,8 @@ Each step ends in something that can be demonstrated.
 | 1 | Foundations ✅ done | Monorepo, docker-compose, Prisma schema (sections 3.1–3.3, plus progress, sessions, XP, daily activity and streak tables), CI, deploy pipeline, **Astryx setup + spike + first CodeQuest theme** (section 13.2) |
 | 2 | Auth ✅ done | Signup/login, Google, refresh tokens, email verification, password reset, `GET`/`PATCH /me`, auth screens, settings saved to the account |
 | 3 | Onboarding + prompt ✅ done | Onboarding screens (with target date), draft path, prompt v1 (`packages/shared/src/prompts`), setup page with copy and "Copy & open ChatGPT / Claude / Gemini" buttons, paths list on the home page |
-| 4 | CSV import | `packages/shared/csv` with fixtures, upload/paste, issues + fix-it prompt, preview, confirm |
-| 5 | Path view | Path tree API + winding-road UI, unlock logic |
+| 4 | CSV import ✅ done | `packages/shared/src/csv` with fixtures, upload/paste, issues + fix-it prompt, preview, confirm (draft paths only; re-import is P2) |
+| 5 | Path view ✅ done | Path tree API + winding-road UI, unlock logic, My paths page (switch, archive, restore, delete) |
 | 6 | Lesson player | Session planner, grading, all 5 card types, feedback, completion screen |
 | 7 | XP + streak + daily goal | XP events, daily activity, streak + rollover job, top bar, profile heat map |
 | 8 | Polish + launch | Pip animations and lines, landing page, PWA, Sentry/PostHog, Playwright suite |

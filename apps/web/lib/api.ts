@@ -40,7 +40,9 @@ export function hasAccessToken(): boolean {
 
 async function send(path: string, init: RequestInit, withToken: boolean): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   if (withToken && accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   try {
     return await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: 'include' });
@@ -91,17 +93,18 @@ export function refreshAccessToken(): Promise<string | null> {
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
+  /** Send this as the raw body instead of JSON (file uploads). */
+  rawBody?: { data: Blob | string; contentType: string };
   /** Send the access token and refresh on 401. Default true. */
   auth?: boolean;
 }
 
 /** Calls the API and returns the parsed JSON (undefined for 204). Throws ApiError. */
 export async function api<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true } = options;
-  const init: RequestInit = {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  };
+  const { method = 'GET', body, rawBody, auth = true } = options;
+  const init: RequestInit = rawBody
+    ? { method, body: rawBody.data, headers: { 'Content-Type': rawBody.contentType } }
+    : { method, body: body === undefined ? undefined : JSON.stringify(body) };
 
   let res = await send(path, init, auth);
   if (res.status === 401 && auth) {

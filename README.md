@@ -4,7 +4,7 @@ CodeQuest is a Duolingo-style learning platform for any subject. Learners pick a
 
 ## Status
 
-MVP steps 1–3 done: foundations (monorepo, database schema, API and worker, web app with Astryx, CI), sign-in (email and password, Google, email verification, password reset, settings saved to the account), and onboarding (answers saved as a draft path, ready-made AI prompt with copy buttons). See the build order in [LLD section 17](docs/LLD.md#17-mvp-build-order).
+MVP steps 1–5 done: foundations (monorepo, database schema, API and worker, web app with Astryx, CI), sign-in (email and password, Google, email verification, password reset, settings saved to the account), onboarding (answers saved as a draft path, ready-made AI prompt with copy buttons), CSV import (upload or paste, every problem listed with a fix-it prompt, preview, build the path), and the path view (each topic a coloured unit of lessons on a winding road, with checkpoints, progress, and a My paths page to switch, archive or delete paths). See the build order in [LLD section 17](docs/LLD.md#17-mvp-build-order).
 
 ## Docs
 

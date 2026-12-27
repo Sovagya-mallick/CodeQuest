@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { API_ENV } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { ImportsModule } from './imports/imports.module.js';
 import { PathsModule } from './paths/paths.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -66,6 +67,7 @@ export class AppModule {
         UsersModule,
         AuthModule,
         PathsModule,
+        ImportsModule,
       ],
     };
   }

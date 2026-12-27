@@ -26,3 +26,12 @@ describe('onboardingRequestSchema', () => {
     expect(onboardingRequestSchema.safeParse({ ...valid, ...override }).success).toBe(false);
   });
 });
+
+describe('sanitizeFileName', () => {
+  it('removes control characters and slashes, and has a default', async () => {
+    const { sanitizeFileName } = await import('./imports.js');
+    expect(sanitizeFileName('../my\u0000road\nmap.csv')).toBe('.._myroadmap.csv');
+    expect(sanitizeFileName('')).toBe('pasted-text.csv');
+    expect(sanitizeFileName('x'.repeat(200))).toHaveLength(120);
+  });
+});

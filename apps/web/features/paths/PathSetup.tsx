@@ -1,7 +1,8 @@
 'use client';
 
-import type { PathPromptResponse } from '@codequest/shared';
-import { useEffect, useRef, useState } from 'react';
+import type { ConfirmImportResponse, ImportResponse, PathPromptResponse } from '@codequest/shared';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { Pip } from '@/components/pip/Pip';
 import {
   Banner,
@@ -9,7 +10,6 @@ import {
   Card,
   Heading,
   HStack,
-  Link,
   Step,
   Stepper,
   Text,
@@ -18,42 +18,49 @@ import {
 import { FullPageSpinner } from '@/features/auth/AuthShell';
 import { ApiError, api } from '@/lib/api';
 import { AI_TOOLS } from './ai-tools';
+import { CopyBox } from './CopyButton';
+import { ImportErrors, ImportPreviewPanel } from './ImportReport';
+import { ImportUpload } from './ImportUpload';
 
 const SETUP_STEPS = ['Copy the prompt', 'Upload the CSV', 'Check and confirm'] as const;
 
 type Load =
   | { kind: 'loading' }
-  | { kind: 'ready'; data: PathPromptResponse }
+  | { kind: 'ready'; data: PathPromptResponse; initialImport: ImportResponse | null }
   | { kind: 'error'; message: string; notFound: boolean };
 
-/** Copies text; falls back to selecting it when the Clipboard API is unavailable. */
-async function copyText(text: string, fallbackEl: HTMLElement | null): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    if (fallbackEl) {
-      const range = document.createRange();
-      range.selectNodeContents(fallbackEl);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    return false;
-  }
-}
-
-/** Path setup, step 1: the AI prompt (LLD section 13.1, `/paths/[id]/setup`). */
+/**
+ * Path setup (LLD section 13.1, `/paths/[id]/setup`): copy the prompt, upload
+ * or paste the CSV, check it, confirm. The current import id is kept in the
+ * URL (`?import=`), so a reload comes back to the same preview.
+ */
 export function PathSetup({ pathId }: { pathId: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const importParam = useSearchParams().get('import');
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [copied, setCopied] = useState<'idle' | 'copied' | 'manual'>('idle');
-  const promptRef = useRef<HTMLPreElement>(null);
+  const [result, setResult] = useState<ImportResponse | null | undefined>(undefined);
+  const [copiedOnce, setCopiedOnce] = useState(false);
+  const [built, setBuilt] = useState(false);
 
   useEffect(() => {
     let active = true;
-    api<PathPromptResponse>(`/paths/${pathId}/prompt`)
-      .then((data) => active && setLoad({ kind: 'ready', data }))
-      .catch((error: unknown) => {
+    (async () => {
+      try {
+        const data = await api<PathPromptResponse>(`/paths/${pathId}/prompt`);
+        let initialImport: ImportResponse | null = null;
+        if (importParam) {
+          const found = await api<ImportResponse>(`/imports/${importParam}`).catch(() => null);
+          if (
+            found &&
+            found.pathId === pathId &&
+            ['failed', 'ready_for_review'].includes(found.status)
+          ) {
+            initialImport = found;
+          }
+        }
+        if (active) setLoad({ kind: 'ready', data, initialImport });
+      } catch (error) {
         if (!active) return;
         const notFound = error instanceof ApiError && error.status === 404;
         setLoad({
@@ -63,12 +70,15 @@ export function PathSetup({ pathId }: { pathId: string }) {
             ? 'This learning path does not exist, or it is not yours.'
             : error instanceof ApiError
               ? error.message
-              : 'Could not load the prompt.',
+              : 'Could not load this page.',
         });
-      });
+      }
+    })();
     return () => {
       active = false;
     };
+    // Only on first load; later changes to ?import= come from this page itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathId]);
 
   if (load.kind === 'loading') return <FullPageSpinner label="Preparing your prompt…" />;
@@ -87,108 +97,137 @@ export function PathSetup({ pathId }: { pathId: string }) {
   }
 
   const { prompt, path } = load.data;
+  const current = result === undefined ? load.initialImport : result;
 
-  async function copy(openUrl?: string) {
-    // Start copying while this page still has focus (browsers refuse clipboard
-    // writes from an unfocused page), then open the tab within the same click.
-    const copying = copyText(prompt, promptRef.current);
-    if (openUrl) window.open(openUrl, '_blank', 'noopener,noreferrer');
-    const ok = await copying;
-    setCopied(ok ? 'copied' : 'manual');
+  const showResult = (next: ImportResponse | null) => {
+    setResult(next);
+    router.replace(next ? `${pathname}?import=${next.id}` : pathname, { scroll: false });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const header = (
+    <HStack gap={3} justify="between" align="center" wrap="wrap">
+      <VStack gap={1}>
+        <Text type="supporting" color="secondary">
+          New learning path
+        </Text>
+        <Heading level={1}>{path.subject}</Heading>
+      </VStack>
+      <Button label="Back to home" variant="ghost" href="/learn" />
+    </HStack>
+  );
+
+  if (built || path.status !== 'draft') {
+    return (
+      <VStack gap={6}>
+        {header}
+        <Card padding={6}>
+          <VStack gap={4}>
+            <Pip
+              size="lg"
+              message={
+                built
+                  ? 'Woohoo! Your path is ready. Your first lesson is unlocked!'
+                  : 'This path is already set up.'
+              }
+            />
+            {current?.preview ? (
+              <Text type="body" color="secondary">
+                {current.preview.counts.topics} topics · {current.preview.counts.sections} lessons ·{' '}
+                {current.preview.counts.questions} questions
+              </Text>
+            ) : null}
+            <HStack gap={3}>
+              <Button label="Go to my path" variant="primary" href={`/learn/${pathId}`} />
+            </HStack>
+          </VStack>
+        </Card>
+      </VStack>
+    );
   }
+
+  const activeStep = current ? 2 : copiedOnce ? 1 : 0;
 
   return (
     <VStack gap={6}>
-      <HStack gap={3} justify="between" align="center" wrap="wrap">
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">
-            New learning path
-          </Text>
-          <Heading level={1}>{path.subject}</Heading>
-        </VStack>
-        <Button label="Back to home" variant="ghost" href="/learn" />
-      </HStack>
-
-      <Stepper activeStep={0} label="Path setup progress" density="compact">
+      {header}
+      <Stepper activeStep={activeStep} label="Path setup progress" density="compact">
         {SETUP_STEPS.map((label, index) => (
           <Step key={label} step={index} label={label} />
         ))}
       </Stepper>
 
-      <Pip message="Copy this prompt into your favourite AI. It will write your whole roadmap as a CSV file!" />
-
-      <Card padding={6}>
-        <VStack gap={4}>
-          <Heading level={2}>1. Copy the prompt</Heading>
-          <Text type="body" color="secondary">
-            It is made from your answers. Paste it into any AI chat, then save the answer as a .csv
-            file, or just copy the text.
-          </Text>
-          <HStack gap={2} wrap="wrap">
-            <Button
-              label={copied === 'copied' ? 'Copied!' : 'Copy prompt'}
-              variant="primary"
-              onClick={() => void copy()}
-            />
-            {AI_TOOLS.map((tool) => (
-              <Button
-                key={tool.name}
-                label={`Copy & open ${tool.name}`}
-                variant="secondary"
-                onClick={() => void copy(tool.url)}
-              />
-            ))}
-          </HStack>
-          {copied === 'manual' ? (
-            <Banner
-              status="warning"
-              title="Your browser blocked copying"
-              description="The prompt is selected below: press Ctrl+C (or ⌘C) to copy it."
-            />
-          ) : null}
-          <pre
-            ref={promptRef}
-            aria-label="Your AI prompt"
-            tabIndex={0}
-            className="max-h-96 overflow-auto rounded-lg border border-border bg-surface p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-primary"
-          >
-            {prompt}
-          </pre>
-        </VStack>
-      </Card>
-
-      <Card padding={6}>
-        <VStack gap={3}>
-          <Heading level={2}>Tips</Heading>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-secondary">
-            <li>
-              Long roadmaps often come in parts. When the AI stops, reply{' '}
-              <strong className="text-primary">continue</strong> until it is done. You can paste all
-              the parts together in the next step.
-            </li>
-            <li>Paid or “thinking” models usually make fewer mistakes in the file.</li>
-            <li>
-              If something in the file is wrong, CodeQuest lists every problem and gives you a
-              fix-it prompt for the AI.
-            </li>
-          </ul>
-        </VStack>
-      </Card>
-
-      <Card padding={6}>
-        <VStack gap={3}>
-          <Heading level={2}>2. Upload the CSV</Heading>
-          <Banner
-            status="info"
-            title="Coming in the next build step"
-            description="Uploading the file (or pasting the text), checking it and building your path is MVP step 4."
+      {current?.status === 'failed' ? (
+        <Card padding={6}>
+          <ImportErrors result={current} onRetry={() => showResult(null)} />
+        </Card>
+      ) : current?.status === 'ready_for_review' ? (
+        <Card padding={6}>
+          <ImportPreviewPanel
+            result={current}
+            onConfirm={async () => {
+              await api<ConfirmImportResponse>(`/imports/${current.id}/confirm`, {
+                method: 'POST',
+              });
+              setBuilt(true);
+              router.replace(pathname, { scroll: false });
+            }}
+            onDiscard={async () => {
+              await api(`/imports/${current.id}/discard`, { method: 'POST' });
+              showResult(null);
+            }}
           />
-          <Text type="supporting" color="secondary">
-            Your answers are saved: you can come back to this page from{' '}
-            <Link href="/learn">your home page</Link> at any time.
-          </Text>
-        </VStack>
-      </Card>
+        </Card>
+      ) : (
+        <>
+          <Pip message="Copy this prompt into your favourite AI. It will write your whole roadmap as a CSV file!" />
+          <Card padding={6}>
+            <VStack gap={4}>
+              <Heading level={2}>1. Copy the prompt</Heading>
+              <Text type="body" color="secondary">
+                It is made from your answers. Paste it into any AI chat, then save the answer as a
+                .csv file, or just copy the text.
+              </Text>
+              <CopyBox
+                text={prompt}
+                label="Your AI prompt"
+                buttonLabel="Copy prompt"
+                onCopied={() => setCopiedOnce(true)}
+                extraButtons={(copy) =>
+                  AI_TOOLS.map((tool) => (
+                    <Button
+                      key={tool.name}
+                      label={`Copy & open ${tool.name}`}
+                      variant="secondary"
+                      onClick={() => {
+                        // Start copying while this page has focus, then open the tab.
+                        const copying = copy();
+                        window.open(tool.url, '_blank', 'noopener,noreferrer');
+                        void copying;
+                      }}
+                    />
+                  ))
+                }
+              />
+              <ul className="list-disc space-y-1 pl-5 text-sm text-secondary">
+                <li>
+                  Long roadmaps often come in parts. When the AI stops, reply{' '}
+                  <strong className="text-primary">continue</strong> until it is done, then paste
+                  all the parts together below.
+                </li>
+                <li>Paid or “thinking” models usually make fewer mistakes in the file.</li>
+              </ul>
+            </VStack>
+          </Card>
+
+          <Card padding={6}>
+            <VStack gap={4}>
+              <Heading level={2}>2. Upload the CSV</Heading>
+              <ImportUpload pathId={path.id} onDone={showResult} />
+            </VStack>
+          </Card>
+        </>
+      )}
     </VStack>
   );
 }

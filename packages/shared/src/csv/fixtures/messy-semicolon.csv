@@ -1,0 +1,9 @@
+﻿Sure! Here is your CSV roadmap:
+
+```csv
+topic_no;topic;subtopic_no;subtopic;section_no;section;item_type;question;option_a;option_b;option_c;option_d;answer;explanation;difficulty
+1;Biology;1;Cells;1;The cell;note;Cells;;;;;"Cells are the basic unit of life; all organisms have them.";;easy
+1;Biology;1;Cells;1;The cell;Multiple Choice;Powerhouse of the cell?;Nucleus;;Mitochondria;Ribosome;(C);;Medium
+1;Biology;1;Cells;1;The cell;True/False;Plants have cell walls.;;;;;yes;;hard
+```
+Let me know if you want more!

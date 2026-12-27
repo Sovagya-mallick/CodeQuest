@@ -237,7 +237,7 @@ model Import {
   id            String    @id @default(uuid(7)) @db.Uuid
   userId        String    @map("user_id") @db.Uuid
   pathId        String    @map("path_id") @db.Uuid
-  fileKey       String    @map("file_key") // object storage key of the raw upload
+  fileKey       String?   @map("file_key") // object storage key of the raw upload (not stored in the MVP)
   fileName      String    @map("file_name")
   sizeBytes     Int       @map("size_bytes")
   promptVersion String    @map("prompt_version") // e.g. v1
@@ -248,6 +248,7 @@ model Import {
   issues        Json? // first 200 errors + warnings
   preview       Json? // tree summary for the preview screen
   parsedKey     String?   @map("parsed_key") // object storage key of the normalized JSON
+  parsed        Json? // normalized tree, kept until confirm (MVP: in the database, not object storage)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   processedAt   DateTime? @map("processed_at") @db.Timestamptz(6)
   confirmedAt   DateTime? @map("confirmed_at") @db.Timestamptz(6)

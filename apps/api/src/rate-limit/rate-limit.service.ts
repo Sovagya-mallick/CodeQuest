@@ -8,12 +8,13 @@ export interface RateLimitRule {
   windowSeconds: number;
 }
 
-/** The auth limits from LLD section 10.4. */
+/** Limits from LLD section 10.4. */
 export const RATE_LIMITS = {
   authPerIp: { name: 'rl:auth:ip', limit: 10, windowSeconds: 60 },
   loginFailuresPerEmail: { name: 'rl:login-fail:email', limit: 5, windowSeconds: 15 * 60 },
   forgotPerEmail: { name: 'rl:forgot:email', limit: 3, windowSeconds: 60 * 60 },
   resendVerifyPerUser: { name: 'rl:verify:user', limit: 3, windowSeconds: 60 * 60 },
+  importsPerUser: { name: 'rl:imports:user', limit: 20, windowSeconds: 24 * 60 * 60 },
 } satisfies Record<string, RateLimitRule>;
 
 /**

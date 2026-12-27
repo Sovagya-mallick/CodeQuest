@@ -16,7 +16,7 @@ import { toMe, UsersService } from '../users/users.service.js';
 import { EmailTokenService } from './email-token.service.js';
 import type { GoogleProfile } from './google-oauth.service.js';
 import { getDummyHash, hashPassword, needsRehash, verifyPassword } from './password.js';
-import { RATE_LIMITS, RateLimitService } from './rate-limit.service.js';
+import { RATE_LIMITS, RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { type IssuedRefreshToken, TokenService } from './token.service.js';
 
 export interface SignInResult {

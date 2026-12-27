@@ -40,7 +40,7 @@ import { GoogleOAuthService } from './google-oauth.service.js';
 import { CurrentUser, JwtAuthGuard } from './jwt-auth.guard.js';
 import type { AccessTokenClaims } from './jwt.js';
 import { type IssuedRefreshToken } from './token.service.js';
-import { RATE_LIMITS, RateLimitService } from './rate-limit.service.js';
+import { RATE_LIMITS, RateLimitService } from '../rate-limit/rate-limit.service.js';
 
 /** Where to send the learner after signing in when no (safe) `next` is given. */
 const DEFAULT_NEXT = '/learn';

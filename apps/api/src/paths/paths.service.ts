@@ -6,15 +6,18 @@ import {
   type Goal,
   LEARNING_RULES,
   type Level,
+  derivePathTree,
   localDateString,
   MAX_TARGET_DAYS,
   type MinutesPerDay,
   type OnboardingInput,
   PATH_ERROR_CODES,
   type PathPromptResponse,
+  type PathTree,
   type PathStatus,
   type PathSummary,
   SUGGESTED_DAILY_GOAL,
+  type UpdatePathRequest,
 } from '@codequest/shared';
 import type { LearningPath } from '@codequest/db';
 import { apiError } from '../common/api-error.js';
@@ -102,11 +105,11 @@ export class PathsService {
     });
   }
 
-  async list(userId: string): Promise<PathSummary[]> {
+  async list(userId: string, archived = false): Promise<PathSummary[]> {
     const [user, paths] = await Promise.all([
       this.prisma.client.user.findUnique({ where: { id: userId }, select: { activePathId: true } }),
       this.prisma.client.learningPath.findMany({
-        where: { ownerId: userId, status: { not: 'archived' } },
+        where: { ownerId: userId, status: archived ? 'archived' : { not: 'archived' } },
         orderBy: { createdAt: 'desc' },
       }),
     ]);
@@ -135,6 +138,128 @@ export class PathsService {
       prompt,
       path: toPathSummary(path, user?.activePathId ?? null),
     };
+  }
+
+  /**
+   * The path view (LLD section 10.3). Four small queries plus progress, joined
+   * in memory by `derivePathTree`.
+   */
+  async getTree(userId: string, pathId: string): Promise<PathTree> {
+    const path = await this.findOwned(userId, pathId);
+    const db = this.prisma.client;
+    const [user, topics, subtopics, sections, questionCounts, sectionProgress, topicProgress] =
+      await Promise.all([
+        db.user.findUnique({ where: { id: userId }, select: { activePathId: true } }),
+        db.topic.findMany({ where: { pathId }, select: { id: true, position: true, title: true } }),
+        db.subtopic.findMany({
+          where: { pathId },
+          select: { id: true, topicId: true, position: true, title: true },
+        }),
+        db.section.findMany({
+          where: { pathId },
+          select: {
+            id: true,
+            subtopicId: true,
+            topicId: true,
+            position: true,
+            pathOrder: true,
+            title: true,
+          },
+        }),
+        db.item.groupBy({
+          by: ['sectionId'],
+          where: { pathId, type: { not: 'note' } },
+          _count: { _all: true },
+        }),
+        db.sectionProgress.findMany({
+          where: { userId, pathId },
+          select: { sectionId: true, completedAt: true, crowns: true },
+        }),
+        db.topicProgress.findMany({
+          where: { userId, topic: { pathId } },
+          select: { topicId: true, checkpointPassedAt: true },
+        }),
+      ]);
+    const counts = new Map(questionCounts.map((c) => [c.sectionId, c._count._all]));
+    return derivePathTree(
+      toPathSummary(path, user?.activePathId ?? null),
+      {
+        topics,
+        subtopics,
+        sections: sections.map((x) => ({ ...x, questionCount: counts.get(x.id) ?? 0 })),
+      },
+      {
+        sections: sectionProgress.map((p) => ({
+          sectionId: p.sectionId,
+          completed: p.completedAt !== null,
+          crowns: p.crowns,
+        })),
+        topics: topicProgress.map((t) => ({
+          topicId: t.topicId,
+          checkpointPassed: t.checkpointPassedAt !== null,
+        })),
+      },
+    );
+  }
+
+  /** Rename, archive or restore (LLD section 10.2). */
+  async update(userId: string, pathId: string, patch: UpdatePathRequest): Promise<PathSummary> {
+    return this.prisma.client.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const path = await tx.learningPath.findFirst({ where: { id: pathId, ownerId: userId } });
+      if (!path) throw notFound();
+      const data: { subject?: string; status?: PathStatus } = {};
+      if (patch.subject !== undefined) data.subject = patch.subject;
+
+      if (patch.status === 'archived' && path.status !== 'archived') {
+        if (path.status === 'draft') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            'PATH_IS_DRAFT',
+            'A path that is not set up yet cannot be archived. Delete it instead.',
+          );
+        }
+        data.status = 'archived';
+        await tx.user.updateMany({
+          where: { id: userId, activePathId: pathId },
+          data: { activePathId: null },
+        });
+      } else if (patch.status === 'active' && path.status === 'archived') {
+        const open = await tx.learningPath.count({
+          where: { ownerId: userId, status: { not: 'archived' } },
+        });
+        if (open >= LEARNING_RULES.maxActivePathsPerUser) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            PATH_ERROR_CODES.pathLimitReached,
+            `You can have up to ${LEARNING_RULES.maxActivePathsPerUser} learning paths. Archive or delete one first.`,
+          );
+        }
+        data.status = 'active';
+      } else if (patch.status === 'active' && path.status === 'draft') {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          'PATH_IS_DRAFT',
+          'Upload the roadmap CSV to make this path active.',
+        );
+      }
+
+      const updated = await tx.learningPath.update({ where: { id: pathId }, data });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { activePathId: true },
+      });
+      return toPathSummary(updated, user?.activePathId ?? null);
+    });
+  }
+
+  /** Makes a path the one shown on the home screen. Archived paths can't be active. */
+  async setActive(userId: string, pathId: string): Promise<void> {
+    const path = await this.findOwned(userId, pathId);
+    if (path.status === 'archived') {
+      throw apiError(HttpStatus.CONFLICT, 'PATH_ARCHIVED', 'Restore this path first.');
+    }
+    await this.prisma.client.user.update({ where: { id: userId }, data: { activePathId: pathId } });
   }
 
   /** Deletes the path and everything under it (cascades); clears it as active. */

@@ -7,6 +7,7 @@ import { Banner, Button, Card, Heading, HStack, Text, VStack } from '@/component
 import { useAuth } from '@/features/auth/AuthProvider';
 import { VerifyEmailBanner } from '@/features/auth/VerifyEmailBanner';
 import { describeError } from '@/features/auth/form-errors';
+import { PathView } from '@/features/path/PathView';
 import { api } from '@/lib/api';
 
 type Paths =
@@ -15,8 +16,8 @@ type Paths =
   | { kind: 'error'; message: string };
 
 /**
- * Home for signed-in learners. Until the path view exists (MVP step 5) it lists
- * the learner's paths; drafts link to their setup page.
+ * Home for signed-in learners. With a built current path it shows that path's
+ * lesson map; otherwise it lists the learner's paths (drafts link to setup).
  */
 export function LearnHome() {
   const { user, logout } = useAuth();
@@ -44,6 +45,17 @@ export function LearnHome() {
   const items = paths.kind === 'ready' ? paths.items : [];
   const active = items.find((p) => p.isActive) ?? items[0];
   const others = items.filter((p) => p !== active);
+
+  if (active?.isActive && active.status === 'active') {
+    return (
+      <VStack gap={4}>
+        <div className="pt-6">
+          <VerifyEmailBanner />
+        </div>
+        <PathView pathId={active.id} />
+      </VStack>
+    );
+  }
 
   return (
     <VStack gap={6}>
@@ -91,6 +103,7 @@ export function LearnHome() {
           )}
           <HStack gap={3}>
             <Button label="Start another path" variant="secondary" href="/onboarding" />
+            <Button label="My paths" variant="ghost" href="/paths" />
           </HStack>
         </>
       )}
@@ -103,8 +116,14 @@ function PathCard({ path, highlight = false }: { path: PathSummary; highlight?: 
   return (
     <Card padding={highlight ? 6 : 4}>
       <VStack gap={3}>
-        {highlight && isDraft ? (
-          <Pip message="Your roadmap is waiting! Copy the prompt and let an AI write it." />
+        {highlight ? (
+          <Pip
+            message={
+              isDraft
+                ? 'Your roadmap is waiting! Copy the prompt and let an AI write it.'
+                : 'Your path is ready. Your first lesson is unlocked!'
+            }
+          />
         ) : null}
         <HStack gap={3} justify="between" align="center" wrap="wrap">
           <VStack gap={1}>
@@ -115,6 +134,13 @@ function PathCard({ path, highlight = false }: { path: PathSummary; highlight?: 
                 : `${path.topicCount} topics · ${path.sectionCount} lessons`}
             </Text>
           </VStack>
+          {!isDraft ? (
+            <Button
+              label="Open"
+              variant={highlight ? 'primary' : 'secondary'}
+              href={`/learn/${path.id}`}
+            />
+          ) : null}
           {isDraft ? (
             <Button
               label="Continue setup"

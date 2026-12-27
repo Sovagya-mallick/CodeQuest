@@ -1,0 +1,9 @@
+Topic No,Topic,Subtopic No,Subtopic,Section No,Section,Type,Question,A,B,C,D,Answer,Explanation,Difficulty,Source
+1,Arrays,1,Basics,1,Intro,note,Arrays,,,,,An array is a list.,,1,web
+1,Arrays,1,Basics,1,Intro,mcq,Pick one,X,Y,,,E,,1,
+1,Strings,1,Basics,1,Intro,true_false,Is it?,,,,,maybe,,1,
+1,Arrays,1,Basics,1,Intro,essay,Explain,,,,,Because,,1,
+1,Arrays,x,Basics,1,Intro,flashcard,Q,,,,,A,,1,
+1,Arrays,1,Basics,2,Only notes,note,Just a note,,,,,Nothing to ask.,,1,
+1,Arrays,1,Basics,1,Intro,fill_blank,,,,,,word,,1,
+1,Arrays,1,Basics,1,Intro,mcq,Single option,Only,,,,A,,1,
