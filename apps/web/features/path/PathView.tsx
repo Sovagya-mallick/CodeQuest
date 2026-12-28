@@ -3,13 +3,14 @@
 import type { PathTree, PathTreeSection, PathTreeTopic } from '@codequest/shared';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Pip } from '@/components/pip/Pip';
+import { PipSays } from '@/components/pip/Pip';
 import { Banner, Button, Heading, HStack, ProgressBar, Text, VStack } from '@/components/ui';
 import { FullPageSpinner } from '@/features/auth/AuthShell';
 import { startSession } from '@/features/lesson/start';
 import { StatsBar } from '@/features/stats/StatsBar';
 import { useStats } from '@/features/stats/useStats';
 import { ApiError, api } from '@/lib/api';
+import { track } from '@/lib/analytics';
 import { unitColor, waveOffset } from './unit-colors';
 
 type Load =
@@ -108,9 +109,9 @@ export function PathView({ pathId }: { pathId: string }) {
       </div>
 
       {finished ? (
-        <Pip size="lg" message="You finished the whole path! Replay lessons to earn more crowns." />
+        <PipSays size="lg" moment="pathComplete" />
       ) : progress.completedSections === 0 ? (
-        <Pip message="Here is your path! Tap the first lesson to begin." />
+        <PipSays moment="pathStart" />
       ) : null}
 
       {tree.topics.map((topic, ti) => (
@@ -386,6 +387,7 @@ function StartButton({
     setError(null);
     try {
       const session = await startSession(target);
+      track('lesson_started', { kind: session.kind });
       router.push(`/lesson/${session.id}`);
     } catch (e) {
       setError(

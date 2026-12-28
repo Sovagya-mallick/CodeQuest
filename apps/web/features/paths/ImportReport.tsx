@@ -59,6 +59,7 @@ export function ImportErrors({ result, onRetry }: { result: ImportResponse; onRe
   return (
     <VStack gap={5}>
       <Pip
+        mood="encourage"
         message={
           fileLevel
             ? "Hmm, I couldn't find the roadmap in that. Let's try again!"
@@ -132,7 +133,7 @@ export function ImportPreviewPanel({
 
   return (
     <VStack gap={5}>
-      <Pip message="This looks great! Check it over, then I'll build your path." />
+      <Pip mood="happy" message="This looks great! Check it over, then I'll build your path." />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[

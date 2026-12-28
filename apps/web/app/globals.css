@@ -27,3 +27,87 @@ body {
   background: var(--color-background-body);
   color: var(--color-text-primary);
 }
+
+/*
+ * Pip the fox's moods (LLD section 13.5), as Tailwind animation utilities:
+ * animate-pip-wave, animate-pip-cheer, … Used with motion-safe: so they stay
+ * still for people who ask for reduced motion. Placeholders for the Lottie files.
+ */
+@theme {
+  --animate-pip-idle: pip-bob 3.2s ease-in-out infinite;
+  --animate-pip-happy: pip-bob 1.6s ease-in-out infinite;
+  --animate-pip-cheer: pip-jump 0.9s ease-in-out 3;
+  --animate-pip-encourage: pip-nod 1.2s ease-in-out 2;
+  --animate-pip-worried: pip-shake 0.6s ease-in-out 2;
+  --animate-pip-sleep: pip-breathe 4s ease-in-out infinite;
+  --animate-pip-wave: pip-wave 1.4s ease-in-out 2;
+
+  @keyframes pip-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+  @keyframes pip-jump {
+    0%,
+    100% {
+      transform: translateY(0) scale(1);
+    }
+    30% {
+      transform: translateY(-14px) scale(1.05);
+    }
+    60% {
+      transform: translateY(0) scale(0.97, 1.03);
+    }
+  }
+  @keyframes pip-nod {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    40% {
+      transform: rotate(8deg);
+    }
+  }
+  @keyframes pip-shake {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    25% {
+      transform: translateX(-3px);
+    }
+    75% {
+      transform: translateX(3px);
+    }
+  }
+  @keyframes pip-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+      opacity: 0.85;
+    }
+    50% {
+      transform: scale(1.04);
+      opacity: 1;
+    }
+  }
+  @keyframes pip-wave {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    20% {
+      transform: rotate(-12deg);
+    }
+    40% {
+      transform: rotate(10deg);
+    }
+    60% {
+      transform: rotate(-8deg);
+    }
+  }
+}

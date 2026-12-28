@@ -2,6 +2,7 @@
 
 import type { AuthResponse, LoginRequest, Me, SignupRequest } from '@codequest/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { identify, resetAnalytics, track } from '@/lib/analytics';
 import { api, apiUrl, refreshAccessToken, setAccessToken } from '@/lib/api';
 import { browserTimeZone } from '@/lib/timezone';
 
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const apply = useCallback((user: Me | null) => {
     setState(user ? { status: 'authenticated', user } : { status: 'anonymous', user: null });
+    if (user) identify(user.id);
   }, []);
 
   useEffect(() => {
@@ -81,10 +83,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signup = useCallback(
-    async (input: SignupRequest) =>
-      finishSignIn(
+    async (input: SignupRequest) => {
+      const user = finishSignIn(
         await api<AuthResponse>('/auth/signup', { method: 'POST', body: input, auth: false }),
-      ),
+      );
+      track('signup', { method: 'email' });
+      return user;
+    },
     [finishSignIn],
   );
 
@@ -95,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAccessToken(null);
       restoring = Promise.resolve(null);
       apply(null);
+      resetAnalytics();
     }
   }, [apply]);
 

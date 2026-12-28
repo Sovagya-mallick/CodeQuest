@@ -16,8 +16,10 @@
     "@astryxdesign/core": "0.7.36",
     "@astryxdesign/theme-neutral": "0.7.36",
     "@codequest/shared": "workspace:*",
+    "@sentry/nextjs": "11.29.0",
     "@stylexjs/stylex": "0.19.2",
     "next": "16.5.3",
+    "posthog-js": "1.467.13",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

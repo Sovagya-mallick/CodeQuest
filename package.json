@@ -19,7 +19,8 @@
     "db:deploy": "pnpm --filter @codequest/db migrate:deploy",
     "db:studio": "pnpm --filter @codequest/db studio",
     "services:up": "docker compose up -d",
-    "services:down": "docker compose down"
+    "services:down": "docker compose down",
+    "test:e2e": "pnpm --filter @codequest/e2e test:e2e"
   },
   "devDependencies": {
     "prettier": "3.10.3",

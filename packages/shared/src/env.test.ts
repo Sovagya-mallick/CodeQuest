@@ -64,3 +64,23 @@ describe('parseEnv', () => {
     );
   });
 });
+
+describe('observability settings', () => {
+  it('treats empty strings as unset and defaults the PostHog host', async () => {
+    const { webPublicEnvSchema } = await import('./env.js');
+    const env = webPublicEnvSchema.parse({
+      NEXT_PUBLIC_API_URL: 'http://localhost:4000',
+      NEXT_PUBLIC_SENTRY_DSN: '',
+      NEXT_PUBLIC_POSTHOG_KEY: '',
+    });
+    expect(env.NEXT_PUBLIC_SENTRY_DSN).toBeUndefined();
+    expect(env.NEXT_PUBLIC_POSTHOG_KEY).toBeUndefined();
+    expect(env.NEXT_PUBLIC_POSTHOG_HOST).toBe('https://us.i.posthog.com');
+    expect(() =>
+      webPublicEnvSchema.parse({
+        NEXT_PUBLIC_API_URL: 'http://localhost:4000',
+        NEXT_PUBLIC_SENTRY_DSN: 'nope',
+      }),
+    ).toThrow();
+  });
+});

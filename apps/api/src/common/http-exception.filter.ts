@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { ApiErrorBody } from '@codequest/shared';
 import type { Response } from 'express';
+import { Sentry } from '../observability/sentry.js';
 
 const DEFAULT_CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
@@ -58,6 +59,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+    // A no-op unless Sentry was initialised (SENTRY_DSN set).
+    Sentry.captureException(exception);
     const body: ApiErrorBody = {
       error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
     };

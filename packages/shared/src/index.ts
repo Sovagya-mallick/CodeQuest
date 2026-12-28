@@ -11,3 +11,5 @@ export * from './env.js';
 export * from './learning/index.js';
 export * from './prompts/index.js';
 export * from './timezone.js';
+export * from './pip/messages.js';
+export * from './observability/sentry.js';

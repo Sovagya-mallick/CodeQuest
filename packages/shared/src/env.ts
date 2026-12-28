@@ -20,11 +20,20 @@ const storage = {
   S3_SECRET_ACCESS_KEY: z.string().min(1),
 };
 
+/** An optional value where an empty string (e.g. `SENTRY_DSN=` in .env) means "not set". */
+const blankToUndefined = (v: unknown) => (v === '' ? undefined : v);
+const optionalUrl = z.preprocess(blankToUndefined, z.url().optional());
+const optionalString = z.preprocess(blankToUndefined, z.string().min(1).optional());
+
 const serverBase = {
   NODE_ENV: nodeEnv,
   LOG_LEVEL: logLevel,
   DATABASE_URL: postgresUrl,
   REDIS_URL: redisUrl,
+  // Error reporting is off unless a DSN is set (LLD section 15).
+  SENTRY_DSN: optionalUrl,
+  // Release tag for Sentry, e.g. the git commit; set by the deploy.
+  SENTRY_RELEASE: optionalString,
 };
 
 export const apiEnvSchema = z
@@ -63,6 +72,14 @@ export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export const webPublicEnvSchema = z.object({
   NEXT_PUBLIC_API_URL: z.url(),
+  // Browser error reporting and product analytics: each is off unless set.
+  NEXT_PUBLIC_SENTRY_DSN: optionalUrl,
+  NEXT_PUBLIC_POSTHOG_KEY: optionalString,
+  NEXT_PUBLIC_POSTHOG_HOST: z.preprocess(
+    blankToUndefined,
+    z.url().default('https://us.i.posthog.com'),
+  ),
+  NEXT_PUBLIC_RELEASE: optionalString,
 });
 export type WebPublicEnv = z.infer<typeof webPublicEnvSchema>;
 

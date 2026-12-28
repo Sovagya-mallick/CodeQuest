@@ -6,6 +6,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { loadApiEnv } from './config/env.js';
 import { configureApp } from './configure-app.js';
+import { initSentry } from './observability/sentry.js';
 
 async function bootstrap(): Promise<void> {
   let env;
@@ -18,6 +19,7 @@ async function bootstrap(): Promise<void> {
     }
     throw error;
   }
+  initSentry(env);
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(env), {
     bufferLogs: true,

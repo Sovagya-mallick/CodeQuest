@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { EnvValidationError } from '@codequest/shared';
 import { Logger } from 'nestjs-pino';
 import { loadWorkerEnv } from './config/env.js';
+import { initSentry } from './sentry.js';
 import { WorkerModule } from './worker.module.js';
 
 async function bootstrap(): Promise<void> {
@@ -16,6 +17,7 @@ async function bootstrap(): Promise<void> {
     }
     throw error;
   }
+  initSentry(env);
 
   // Standalone application context: no HTTP server, just providers and lifecycle hooks.
   const app = await NestFactory.createApplicationContext(WorkerModule.register(env), {

@@ -2,7 +2,7 @@
 
 import type { PathSummary } from '@codequest/shared';
 import { useEffect, useState } from 'react';
-import { Pip } from '@/components/pip/Pip';
+import { PipSays } from '@/components/pip/Pip';
 import { Banner, Button, Card, Heading, HStack, Text, VStack } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { VerifyEmailBanner } from '@/features/auth/VerifyEmailBanner';
@@ -77,10 +77,7 @@ export function LearnHome() {
       ) : !active ? (
         <Card padding={6}>
           <VStack gap={4}>
-            <Pip
-              size="lg"
-              message="You don't have a learning path yet. Let's make your first one!"
-            />
+            <PipSays size="lg" moment="noPaths" />
             <Text type="body" color="secondary">
               Tell me what you want to learn, and I will give you a prompt to build your roadmap
               with any AI tool.
@@ -116,15 +113,7 @@ function PathCard({ path, highlight = false }: { path: PathSummary; highlight?: 
   return (
     <Card padding={highlight ? 6 : 4}>
       <VStack gap={3}>
-        {highlight ? (
-          <Pip
-            message={
-              isDraft
-                ? 'Your roadmap is waiting! Copy the prompt and let an AI write it.'
-                : 'Your path is ready. Your first lesson is unlocked!'
-            }
-          />
-        ) : null}
+        {highlight ? <PipSays moment={isDraft ? 'draftPath' : 'pathReady'} /> : null}
         <HStack gap={3} justify="between" align="center" wrap="wrap">
           <VStack gap={1}>
             <Heading level={highlight ? 2 : 3}>{path.subject}</Heading>

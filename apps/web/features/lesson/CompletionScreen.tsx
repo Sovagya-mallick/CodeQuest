@@ -1,20 +1,18 @@
 'use client';
 
-import type { CompletionResult } from '@codequest/shared';
-import { Pip } from '@/components/pip/Pip';
+import type { CompletionResult, PipMoment } from '@codequest/shared';
+import { PipSays } from '@/components/pip/Pip';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { Button, HStack, ProgressBar, VStack } from '@/components/ui';
 
-function pipLine(r: CompletionResult): string {
-  if (r.pathCompleted) return 'You finished the whole path! I am so proud of you!';
-  if (r.kind === 'checkpoint') {
-    return r.passed
-      ? 'Checkpoint passed! The next unit is open.'
-      : 'So close! Score 70% or more to pass the checkpoint.';
-  }
-  if (!r.passed) return 'Good effort! Score 70% or more to complete this lesson. Try again?';
-  if (r.score === 100) return 'Perfect lesson! Every answer right on the first try!';
-  if (r.firstCompletion) return 'Lesson complete! Keep going!';
-  return r.crownGained ? 'You earned a crown!' : 'Nice practice!';
+/** Which of Pip's moments this result is. */
+function pipMoment(r: CompletionResult): PipMoment {
+  if (r.pathCompleted) return 'pathComplete';
+  if (r.kind === 'checkpoint') return r.passed ? 'checkpointPassed' : 'checkpointFailed';
+  if (!r.passed) return 'lessonFailed';
+  if (r.score === 100) return 'perfect';
+  if (r.firstCompletion) return 'lessonComplete';
+  return r.crownGained ? 'crown' : 'replay';
 }
 
 const Stat = ({ label, value, tone }: { label: string; value: string; tone: string }) => (
@@ -37,6 +35,7 @@ export function CompletionScreen({
   onRetry: () => void;
   isRetrying: boolean;
 }) {
+  const { user } = useAuth();
   const unlockedLesson = result.unlocked.some((u) => u.type === 'section');
   const unlockedCheckpoint = result.unlocked.some((u) => u.type === 'checkpoint');
   return (
@@ -56,7 +55,11 @@ export function CompletionScreen({
         </h1>
       </div>
 
-      <Pip size="lg" message={pipLine(result)} />
+      <PipSays
+        size="lg"
+        moment={pipMoment(result)}
+        vars={{ name: user?.name.split(' ')[0], xp: result.xp?.total ?? 0 }}
+      />
 
       <div className="flex flex-wrap gap-3">
         <Stat

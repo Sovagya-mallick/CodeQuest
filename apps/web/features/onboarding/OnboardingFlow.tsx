@@ -37,6 +37,7 @@ import {
 import { useAuth } from '@/features/auth/AuthProvider';
 import { describeError } from '@/features/auth/form-errors';
 import { api } from '@/lib/api';
+import { track } from '@/lib/analytics';
 import { GOAL_OPTIONS, LEVEL_OPTIONS, MINUTES_LABELS } from './options';
 
 const STEPS = ['Subject', 'Goal', 'Level', 'Daily time', 'Review'] as const;
@@ -115,6 +116,12 @@ export function OnboardingFlow() {
         method: 'POST',
         body: parsed.data,
       });
+      track('onboarding_completed', {
+        goal: parsed.data.goal,
+        level: parsed.data.level,
+        minutesPerDay: parsed.data.minutesPerDay,
+        hasTargetDate: Boolean(parsed.data.targetDate),
+      });
       void reloadSession(); // picks up the new active path and daily goal
       router.push(`/paths/${pathId}/setup`);
     } catch (err) {
@@ -162,9 +169,13 @@ export function OnboardingFlow() {
             >
               {GOAL_OPTIONS.map((option) => (
                 <SelectableCard key={option.value} value={option.value} label={option.label}>
-                  <Text type="supporting" color="secondary">
-                    {option.description}
-                  </Text>
+                  {/* `label` is only the accessible name; show the title too. */}
+                  <VStack gap={1}>
+                    <Text type="label">{option.label}</Text>
+                    <Text type="supporting" color="secondary">
+                      {option.description}
+                    </Text>
+                  </VStack>
                 </SelectableCard>
               ))}
             </SelectableCardGroup>
@@ -179,9 +190,13 @@ export function OnboardingFlow() {
             >
               {LEVEL_OPTIONS.map((option) => (
                 <SelectableCard key={option.value} value={option.value} label={option.label}>
-                  <Text type="supporting" color="secondary">
-                    {option.description}
-                  </Text>
+                  {/* `label` is only the accessible name; show the title too. */}
+                  <VStack gap={1}>
+                    <Text type="label">{option.label}</Text>
+                    <Text type="supporting" color="secondary">
+                      {option.description}
+                    </Text>
+                  </VStack>
                 </SelectableCard>
               ))}
             </SelectableCardGroup>

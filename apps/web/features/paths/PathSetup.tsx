@@ -17,6 +17,7 @@ import {
 } from '@/components/ui';
 import { FullPageSpinner } from '@/features/auth/AuthShell';
 import { ApiError, api } from '@/lib/api';
+import { track } from '@/lib/analytics';
 import { AI_TOOLS } from './ai-tools';
 import { CopyBox } from './CopyButton';
 import { ImportErrors, ImportPreviewPanel } from './ImportReport';
@@ -125,6 +126,7 @@ export function PathSetup({ pathId }: { pathId: string }) {
           <VStack gap={4}>
             <Pip
               size="lg"
+              mood={built ? 'cheer' : 'idle'}
               message={
                 built
                   ? 'Woohoo! Your path is ready. Your first lesson is unlocked!'
@@ -169,6 +171,11 @@ export function PathSetup({ pathId }: { pathId: string }) {
               await api<ConfirmImportResponse>(`/imports/${current.id}/confirm`, {
                 method: 'POST',
               });
+              track('import_confirmed', {
+                promptVersion: current.promptVersion,
+                rows: current.rowCount,
+                warnings: current.warningCount,
+              });
               setBuilt(true);
               router.replace(pathname, { scroll: false });
             }}
@@ -192,7 +199,10 @@ export function PathSetup({ pathId }: { pathId: string }) {
                 text={prompt}
                 label="Your AI prompt"
                 buttonLabel="Copy prompt"
-                onCopied={() => setCopiedOnce(true)}
+                onCopied={() => {
+                  setCopiedOnce(true);
+                  track('prompt_copied');
+                }}
                 extraButtons={(copy) =>
                   AI_TOOLS.map((tool) => (
                     <Button

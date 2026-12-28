@@ -1,0 +1,21 @@
+{
+  "name": "@codequest/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests (Playwright) against a running web app and API",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@codequest/config": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "eslint": "9.39.5",
+    "ioredis": "6.2.0",
+    "typescript": "6.0.3"
+  }
+}

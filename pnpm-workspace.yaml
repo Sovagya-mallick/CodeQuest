@@ -11,5 +11,7 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+  # core-js (from a Sentry/PostHog dependency) only prints a funding message on install.
+  core-js: false
   # Optional native speed-up for BullMQ's msgpack; it falls back to plain JavaScript.
   msgpackr-extract: false

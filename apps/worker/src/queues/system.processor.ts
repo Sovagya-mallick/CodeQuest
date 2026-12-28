@@ -9,6 +9,7 @@ import { QUEUES, type WorkerEnv } from '@codequest/shared';
 import { type Job, Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { WORKER_ENV } from '../config/env.js';
+import { Sentry } from '../sentry.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { expireSessions, rolloverStreaks } from '../jobs/maintenance.js';
 
@@ -45,9 +46,10 @@ export class SystemProcessor implements OnApplicationBootstrap, OnModuleDestroy 
       connection: this.connection,
       concurrency: 1,
     });
-    this.worker.on('failed', (job, error) =>
-      this.logger.error(`Job ${job?.name ?? '?'} (${job?.id ?? '?'}) failed: ${error.message}`),
-    );
+    this.worker.on('failed', (job, error) => {
+      this.logger.error(`Job ${job?.name ?? '?'} (${job?.id ?? '?'}) failed: ${error.message}`);
+      Sentry.captureException(error, { tags: { job: job?.name ?? 'unknown' } });
+    });
 
     for (const schedule of SCHEDULES) {
       await this.queue.upsertJobScheduler(

@@ -15,7 +15,10 @@ const optionLook = (selected: boolean) =>
     : 'border-border bg-surface text-primary hover:bg-muted';
 
 const Kbd = ({ children }: { children: React.ReactNode }) => (
-  <kbd className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border text-xs text-secondary">
+  <kbd
+    aria-hidden
+    className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border text-xs text-secondary"
+  >
     {children}
   </kbd>
 );

@@ -1471,10 +1471,12 @@ Keyboard shortcuts throughout (Enter = check/continue). Feedback uses colour **p
 - Lottie animations: `idle`, `happy`, `cheer` (lesson complete), `encourage` (after a wrong answer), `worried` (streak at risk), `sleep` (no activity today), `wave` (onboarding).
 - `PipMessages` (`packages/shared/src/pip/messages.ts`): scripted lines per moment with variables (`{name}`, `{streak}`, `{xp}`), chosen randomly and never repeated twice in a row. Used on screens and in notifications.
 - Animations are lazy-loaded (they're not needed for the first paint).
+- **As built in step 8:** the Lottie files don't exist yet, so `Pip` (`components/pip/Pip.tsx`) shows the 🦊 emoji with a CSS animation per mood (`animate-pip-*` utilities in `globals.css`, only under `motion-safe:`) plus a small badge for moods an emoji can't show. `PipSays` picks a line for a moment and the matching mood (`PIP_MOMENT_MOOD`). Swapping in Lottie later only changes `Pip`.
 
 ### 13.6 PWA
 - `manifest.webmanifest` (name, icons, theme colour, `display: standalone`), installable on phones and desktops.
 - Service worker (Serwist): precache the app shell and static assets. API calls are network-only (no offline lessons in v1). Show an offline page when there's no connection.
+- **As built in step 8:** `app/manifest.ts` (start URL `/learn`, icons rendered from `public/icons/icon.svg` at 192, 512 and maskable 512, plus `app/icon.svg` and `app/apple-icon.png`). The service worker is hand-written (`public/sw.js`) instead of Serwist, whose Turbopack build needs esbuild and extra wiring for what is a small job: `/_next/static/*` cache-first, navigations network-only with the cached `/offline` page as the fallback, other origins (the API, analytics) untouched. It is registered in production builds only. Bump `VERSION` in it when it changes.
 - Web push handled in the service worker (section 9).
 
 ### 13.7 Performance targets
@@ -1508,7 +1510,9 @@ Keyboard shortcuts throughout (Enter = check/continue). Feedback uses colour **p
 | `RESEND_API_KEY` (required in production), `EMAIL_FROM` | api, worker |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | api, worker, web (public key only) |
 | `WEB_ORIGIN`, `API_ORIGIN` | api, web |
-| `SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY` | all |
+| `SENTRY_DSN`, `SENTRY_RELEASE` | api, worker, web server (optional; error reporting is off without a DSN) |
+| `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_RELEASE` | web, browser (optional) |
+| `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` | web, browser (optional; analytics are off without a key; host defaults to `https://us.i.posthog.com`) |
 
 Validated at startup with a Zod schema; the app refuses to start if any variable is missing or invalid.
 
@@ -1528,6 +1532,7 @@ Migrations must be backward-compatible with the version that's currently running
 - **Logs:** pino JSON with `requestId`, `userId` and route; no request bodies.
 - **Errors:** Sentry in web, api and worker, with release tags.
 - **Product analytics (PostHog):** `signup`, `onboarding_completed`, `prompt_copied`, `import_uploaded`, `import_failed {errorCodes, promptVersion}`, `import_confirmed`, `lesson_started`, `lesson_completed {score}`, `streak_extended`, `streak_lost`, `puzzle_completed`, `path_shared`, `path_copied`.
+- **As built in step 8:** Sentry and PostHog are both off unless their key is set (an empty value counts as unset), and the browser only downloads their SDKs when it is. Sentry 11 collects user info, cookies, headers, bodies and query strings by default; `SENTRY_DATA_COLLECTION` (`packages/shared`) turns all of that off, so only the error and stack trace are sent; tracing is off. The API reports unexpected (5xx) errors from its global filter, the worker reports failed jobs, the web app reports browser errors and server request errors (`instrumentation*.ts`). Source maps need `withSentryConfig` and `SENTRY_AUTH_TOKEN` at deploy time (not set up yet). PostHog runs in the browser only: learners are identified by their internal id (no email or name), with no autocapture, no session recording, Do Not Track respected and `localStorage` persistence. Events sent today: `signup` (email sign-ups), `onboarding_completed`, `prompt_copied`, `import_uploaded`, `import_failed`, `import_confirmed`, `lesson_started`, `lesson_completed`, `streak_extended`. `streak_lost` needs a server-side client (the rollover job) and comes later, like the P2 events.
 - **Key dashboards:**
   - Import success rate per `promptVersion` (target: ≥ 80% valid on the first upload)
   - Time from signup to first lesson
@@ -1545,7 +1550,7 @@ Migrations must be backward-compatible with the version that's currently running
 | Fixtures | A folder of real and tricky CSVs: commas and line breaks in quotes, BOM, semicolon delimiter, ``` fences, intro text before the header, repeated headers from "continue" parts, `Option A` answers, a 5,001-row file, a non-UTF-8 file | Vitest snapshot tests on issues + preview |
 | Property-based | Grading (`norm` is idempotent), SM-2 (interval never negative, ease ≥ 1.3), streak rollover (running twice = running once) | fast-check |
 | API | Every endpoint: happy path, auth (401), ownership (404 for other users' resources), validation (400), idempotency (double submit) | Supertest + real Postgres/Redis containers (`*.db.test.ts`, run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as in CI) |
-| End to end | Signup → onboarding → copy prompt → upload fixture CSV → preview → confirm → finish a lesson → see XP and streak; failing upload → fix prompt shown; share by link → copy as a second user | Playwright |
+| End to end | Signup → onboarding → copy prompt → upload fixture CSV → preview → confirm → finish a lesson → see XP and streak; failing upload → fix prompt shown; share by link → copy as a second user [P2] | Playwright (`apps/e2e`, desktop and mobile Chrome; `pnpm test:e2e`, and the `e2e` CI job) |
 | Prompt quality | For each new prompt version: run it on 10 sample subjects in 2–3 AI tools, import the outputs, and record the error rate before switching the default version | manual checklist + script |
 
 Coverage target: ≥ 90% lines for `packages/shared`, ≥ 70% for the API.
@@ -1565,6 +1570,6 @@ Each step ends in something that can be demonstrated.
 | 5 | Path view ✅ done | Path tree API + winding-road UI, unlock logic, My paths page (switch, archive, restore, delete) |
 | 6 | Lesson player ✅ done | Session planner, grading, all 5 card types, feedback, completion screen, checkpoints, crowns and unlocks |
 | 7 | XP + streak + daily goal ✅ done | XP events, daily activity, streak + rollover job, top bar, profile heat map |
-| 8 | Polish + launch | Pip animations and lines, landing page, PWA, Sentry/PostHog, Playwright suite |
+| 8 | Polish + launch ✅ done | Pip animations and lines, landing page, PWA, Sentry/PostHog, Playwright suite |
 
 Then Phase 2, in this order: review (SM-2) → crowns + checkpoints polish → puzzles → achievements + gems + freezes → notifications → item editing + re-import → sharing by link. Phase 3: public library, ratings, moderation, leagues, JSON import, mobile app.

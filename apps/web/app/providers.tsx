@@ -6,6 +6,7 @@ import { Theme } from '@astryxdesign/core/theme';
 import { LinkProvider } from '@astryxdesign/core/Link';
 import { defaultThemeSlug, themes } from '@/astryx-themes';
 import { AuthProvider } from '@/features/auth/AuthProvider';
+import { ServiceWorker } from '@/features/pwa/ServiceWorker';
 import { type Appearance, saveAppearanceCookie } from '@/lib/appearance';
 
 interface AppearanceContextValue {
@@ -42,6 +43,7 @@ export function Providers({
       <Theme theme={themes[defaultThemeSlug]} mode={appearance}>
         <LinkProvider component={Link}>
           <AuthProvider>{children}</AuthProvider>
+          <ServiceWorker />
         </LinkProvider>
       </Theme>
     </AppearanceContext>

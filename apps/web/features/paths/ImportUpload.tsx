@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Banner, Button, FileInput, Tab, TabList, Text, TextArea, VStack } from '@/components/ui';
 import { describeError } from '@/features/auth/form-errors';
 import { ApiError, api } from '@/lib/api';
+import { track } from '@/lib/analytics';
 
 const MAX_MB = IMPORT_LIMITS.maxFileBytes / 1024 / 1024;
 
@@ -62,6 +63,22 @@ export function ImportUpload({
         method: 'POST',
         rawBody: { data, contentType: 'text/csv' },
       });
+      track('import_uploaded', {
+        source: fileName ? 'file' : 'paste',
+        status: result.status,
+        rows: result.rowCount,
+        errors: result.errorCount,
+        warnings: result.warningCount,
+        promptVersion: result.promptVersion,
+      });
+      if (result.status === 'failed') {
+        track('import_failed', {
+          errorCodes: [
+            ...new Set(result.issues.filter((i) => i.level === 'error').map((i) => i.code)),
+          ].slice(0, 10),
+          promptVersion: result.promptVersion,
+        });
+      }
       onDone(result);
     } catch (err) {
       setError(

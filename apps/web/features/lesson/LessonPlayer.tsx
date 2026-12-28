@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertDialog, Banner, Button, ProgressBar, VStack } from '@/components/ui';
 import { FullPageSpinner } from '@/features/auth/AuthShell';
 import { ApiError, api } from '@/lib/api';
+import { track } from '@/lib/analytics';
 import { CardRenderer, type Draft, emptyDraft } from './cards';
 import { CompletionScreen } from './CompletionScreen';
 import { FeedbackSheet } from './FeedbackSheet';
@@ -57,6 +58,8 @@ export function LessonPlayer({ sessionId }: { sessionId: string }) {
       const result = await api<CompletionResult>(`/sessions/${sessionId}/complete`, {
         method: 'POST',
       });
+      track('lesson_completed', { kind: result.kind, score: result.score, passed: result.passed });
+      if (result.streak?.extended) track('streak_extended', { streak: result.streak.current });
       setPhase({ kind: 'done', result });
     } catch (e) {
       setError(

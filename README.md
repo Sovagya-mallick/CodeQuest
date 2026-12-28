@@ -4,7 +4,7 @@ CodeQuest is a Duolingo-style learning platform for any subject. Learners pick a
 
 ## Status
 
-MVP steps 1–7 done: foundations (monorepo, database schema, API and worker, web app with Astryx, CI), sign-in (email and password, Google, email verification, password reset, settings saved to the account), onboarding (answers saved as a draft path, ready-made AI prompt with copy buttons), CSV import (upload or paste, every problem listed with a fix-it prompt, preview, build the path), and the path view (each topic a coloured unit of lessons on a winding road, with checkpoints, progress, and a My paths page to switch, archive or delete paths), and the lesson player (notes, multiple choice, true/false, fill in the blank and flashcards, with instant feedback, one retry for wrong answers, checkpoints, crowns and unlocking), and XP, streaks and the daily goal (a top bar on the path screen, rewards on the completion screen, and a profile page with an activity heat map). See the build order in [LLD section 17](docs/LLD.md#17-mvp-build-order).
+MVP complete (steps 1–8): foundations (monorepo, database schema, API and worker, web app with Astryx, CI), sign-in (email and password, Google, email verification, password reset, settings saved to the account), onboarding (answers saved as a draft path, ready-made AI prompt with copy buttons), CSV import (upload or paste, every problem listed with a fix-it prompt, preview, build the path), and the path view (each topic a coloured unit of lessons on a winding road, with checkpoints, progress, and a My paths page to switch, archive or delete paths), and the lesson player (notes, multiple choice, true/false, fill in the blank and flashcards, with instant feedback, one retry for wrong answers, checkpoints, crowns and unlocking), and XP, streaks and the daily goal (a top bar on the path screen, rewards on the completion screen, and a profile page with an activity heat map), and launch polish (Pip's lines and moods, a landing page, an installable app with an offline page, optional Sentry and PostHog, and a Playwright end-to-end suite). See the build order in [LLD section 17](docs/LLD.md#17-mvp-build-order).
 
 ## Docs
 
@@ -21,6 +21,7 @@ MVP steps 1–7 done: foundations (monorepo, database schema, API and worker, we
 | `packages/shared` | Pure logic and schemas shared by every app (env validation, constants) |
 | `packages/db`     | Prisma schema, migrations and the database client                      |
 | `packages/config` | Shared TypeScript and ESLint configuration                             |
+| `apps/e2e`        | Playwright end-to-end tests                                            |
 
 ## Requirements
 
@@ -59,11 +60,16 @@ Then open:
 | `pnpm lint`          | ESLint everywhere                                                           |
 | `pnpm typecheck`     | TypeScript checks everywhere                                                |
 | `pnpm test`          | Unit and API tests (Vitest)                                                 |
+| `pnpm test:e2e`      | End-to-end tests (Playwright); reuses the API and web app you run           |
 | `pnpm format`        | Formats the code with Prettier                                              |
 | `pnpm db:migrate`    | Creates a new migration after you change `packages/db/prisma/schema.prisma` |
 | `pnpm db:deploy`     | Applies pending migrations                                                  |
 | `pnpm db:studio`     | Opens Prisma Studio to browse the database                                  |
 | `pnpm services:down` | Stops the Docker services (data is kept in Docker volumes)                  |
+
+Before the first `pnpm test:e2e`, download Playwright's browser once:
+`pnpm --filter @codequest/e2e exec playwright install chromium`. The suite signs up
+throwaway learners (`e2e.…@example.com`) in the database your API uses.
 
 ## Deployment
 

@@ -2,7 +2,7 @@
 
 import type { ActivityResponse, MeStats } from '@codequest/shared';
 import { useEffect, useState } from 'react';
-import { Pip } from '@/components/pip/Pip';
+import { PipSays } from '@/components/pip/Pip';
 import { Banner, Button, Card, Heading, HStack, VStack } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { ApiError, api } from '@/lib/api';
@@ -67,14 +67,15 @@ export function ProfileView() {
         <Banner status="error" title={load.message} />
       ) : (
         <>
-          <Pip
-            message={
+          <PipSays
+            moment={
               load.stats.streak.todayCounted
-                ? `${load.stats.streak.current}-day streak! See you tomorrow.`
+                ? 'streakSafe'
                 : load.stats.streak.current > 0
-                  ? `Do a lesson today to keep your ${load.stats.streak.current}-day streak!`
-                  : 'Finish a lesson today to start a streak!'
+                  ? 'streakAlive'
+                  : 'noStreak'
             }
+            vars={{ name: user?.name.split(' ')[0], streak: load.stats.streak.current }}
           />
           <div className="flex flex-wrap gap-3">
             <Tile icon="🔥" label="Day streak" value={String(load.stats.streak.current)} />
