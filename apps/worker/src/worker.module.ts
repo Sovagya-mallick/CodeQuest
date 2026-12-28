@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { WorkerEnv } from '@codequest/shared';
 import { LoggerModule } from 'nestjs-pino';
 import { WORKER_ENV } from './config/env.js';
+import { PrismaService } from './database/prisma.service.js';
 import { SystemProcessor } from './queues/system.processor.js';
 
 @Module({})
@@ -20,7 +21,7 @@ export class WorkerModule {
           },
         }),
       ],
-      providers: [{ provide: WORKER_ENV, useValue: env }, SystemProcessor],
+      providers: [{ provide: WORKER_ENV, useValue: env }, PrismaService, SystemProcessor],
     };
   }
 }

@@ -15,7 +15,11 @@ export interface CreatePrismaClientOptions {
  * Create one per process and reuse it; call `$disconnect()` on shutdown.
  */
 export function createPrismaClient({ databaseUrl, logQueries = false }: CreatePrismaClientOptions) {
-  const adapter = new PrismaPg({ connectionString: databaseUrl });
+  // The pg adapter sends JS Dates as UTC wall-clock time without an offset, so
+  // Postgres reads them in the session time zone. Pin every session to UTC, or
+  // a server in another zone (a local install in Asia/Kolkata) stores every
+  // timestamp the app writes shifted by the zone's offset.
+  const adapter = new PrismaPg({ connectionString: databaseUrl, options: '-c TimeZone=UTC' });
   return new PrismaClient({
     adapter,
     log: logQueries ? ['query', 'warn', 'error'] : ['warn', 'error'],

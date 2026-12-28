@@ -26,6 +26,7 @@ import { type Item, Prisma, type StudySession } from '@codequest/db';
 import { apiError } from '../common/api-error.js';
 import { uuid7 } from '../common/uuid7.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { StatsService } from '../stats/stats.service.js';
 
 type Tx = Prisma.TransactionClient;
 type CardItem = Pick<Item, 'id' | 'type' | 'question' | 'options' | 'answer' | 'explanation'>;
@@ -108,7 +109,10 @@ export function displayAnswer(item: CardItem): string | null {
  */
 @Injectable()
 export class SessionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stats: StatsService,
+  ) {}
 
   // ─── starting ──────────────────────────────────────────────────────────────
 
@@ -397,6 +401,9 @@ export class SessionsService {
   async complete(userId: string, sessionId: string): Promise<CompletionResult> {
     return this.prisma.client.$transaction(
       async (tx) => {
+        // Lock order everywhere: user row, then session rows (startLesson abandons
+        // sessions while holding the user lock), so the two can never deadlock.
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
         const s = await this.lock(tx, userId, sessionId);
         // A second /complete waits for the lock, then returns the stored result.
         if (s.status === 'completed' && s.result) return s.result as unknown as CompletionResult;
@@ -420,14 +427,28 @@ export class SessionsService {
           correct: s.correctCount,
           graded: s.gradedCount,
         };
-        const result: CompletionResult =
+        const progress =
           s.kind === 'lesson'
-            ? { ...base, ...(await this.completeLesson(tx, userId, s.sectionId!, score, today)) }
-            : { ...base, ...(await this.completeCheckpoint(tx, userId, s, score)) };
+            ? await this.completeLesson(tx, userId, s.sectionId!, score, today)
+            : await this.completeCheckpoint(tx, userId, s, score);
+        const rewards = await this.stats.award(
+          tx,
+          userId,
+          { id: s.id, kind: base.kind },
+          score,
+          today,
+        );
+        const result: CompletionResult = { ...base, ...progress, ...rewards };
 
         await tx.studySession.update({
           where: { id: s.id },
-          data: { status: 'completed', score, completedAt: new Date(), result: asJson(result) },
+          data: {
+            status: 'completed',
+            score,
+            xpEarned: rewards.xp.total,
+            completedAt: new Date(),
+            result: asJson(result),
+          },
         });
         return result;
       },

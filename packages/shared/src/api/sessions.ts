@@ -93,6 +93,14 @@ export interface CompletionResult {
   unlocked: Unlocked[];
   /** Every section completed and every checkpoint passed. */
   pathCompleted: boolean;
+  /** XP paid for this session (once; a repeated /complete returns the same numbers). */
+  xp: { total: number; breakdown: Array<{ label: string; amount: number }> };
+  streak: {
+    current: number;
+    longest: number;
+    /** Today counted for the first time. */ extended: boolean;
+  };
+  dailyGoal: { xp: number; goal: number; /** This session crossed the goal. */ metNow: boolean };
 }
 
 export const answerRequestSchema = z

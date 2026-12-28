@@ -844,6 +844,8 @@ At most one crown gain per section per local day (`last_crown_on`), which encour
 | Puzzle | 5–15 (by score) |
 | Daily challenge | +10 bonus |
 
+**As built in step 7:** XP is paid inside the session-completion transaction (`StatsService.award`), which holds the user row lock (taken before the session row, the same order as starting a session, so the two never deadlock). Rules: `sessionXp` in `packages/shared/src/learning/xp.ts`; a failed checkpoint also gets the 3 XP effort reward; "perfect" is 100% first try (no hearts yet). Gems, streak milestones and achievements are not paid yet (phase 2), so the daily goal only sets `goal_met`.
+
 **Awarding XP:** one transaction per completed session:
 
 ```sql
@@ -901,6 +903,8 @@ function onActivity(s: UserStreak, d: LocalDate) {
   return s;                                                       // then check streak milestones
 }
 ```
+
+**As built in step 7:** the rollover is one idempotent SQL statement that resets `current` to 0 wherever `last_counted_date` is before yesterday in the learner's own zone (`(now() AT TIME ZONE users.timezone)::date - 1`), so no zone grouping is needed. Freezes are not applied yet: they are bought with gems (phase 2). An activity dated before the last counted day (a lesson started before midnight, finished after a later one) leaves the streak unchanged.
 
 **Day-end job** (`streak.rollover`, every 15 minutes, worker):
 
@@ -1067,8 +1071,8 @@ Request and response schemas: `packages/shared/src/api/auth.ts`.
 |---|---|---|
 | GET | `/me` | Profile and settings |
 | PATCH | `/me` | `{ name?, timezone?, dailyGoalXp?, reminderTime?, heartsEnabled? }` |
-| GET | `/me/stats` | `{ totalXp, todayXp, dailyGoalXp, streak: { current, longest, freezes, todayCounted }, gems, hearts, achievements: [...] }` |
-| GET | `/me/activity?from=&to=` | Daily XP per local date (for the calendar heat map) |
+| GET | `/me/stats` | `{ totalXp, todayXp, dailyGoalXp, streak: { current, longest, freezes, todayCounted }, gems, today }` (`today` = the learner's local date). Hearts and achievements join it in phase 2. Not cached in Redis yet (3 small queries) |
+| GET | `/me/activity?from=&to=` | `{ from, to, days: [{ date, xp, goalMet }] }`, only days with XP, oldest first; at most 371 days (400 `RANGE_TOO_LONG`) |
 | POST | `/me/streak-freezes` | Buy 1 freeze for 50 gems [P2] |
 | DELETE | `/me` | Delete the account: soft delete now, hard delete after 30 days (job). Public paths become private |
 | GET | `/me/export` | ZIP: profile JSON + every owned path as CSV (formula-escaped, section 12.4) |
@@ -1112,7 +1116,7 @@ Request and response schemas: `packages/shared/src/api/auth.ts`.
 
 Starting a session of the same kind while one is active **abandons** the older one (the start locks the user row, so parallel starts never trip the one-active-session index). An active session past `expires_at` becomes `abandoned` on its next request (410 `SESSION_EXPIRED`). Answers lock the session row, so a double tap stores one answer and both requests get the same result.
 
-**As built in step 6** (types in `packages/shared/src/api/sessions.ts`, rules in `packages/shared/src/learning`): `SessionState` also carries `pathId`, `sectionId`, `topicId`, `title` and the stored `result`; cards carry `retry: true` on a retried question instead of `review` (review is P2); `AnswerResult` adds `answeredStep` and `retryAdded`. Until step 7, `CompletionResult` is `{ sessionId, kind, pathId, score, passed, correct, graded, crowns, crownGained, firstCompletion, unlocked, pathCompleted }`; XP, streak, daily goal and achievements join it in step 7. Note bodies are shown as plain text (line breaks kept), not Markdown.
+**As built in step 6** (types in `packages/shared/src/api/sessions.ts`, rules in `packages/shared/src/learning`): `SessionState` also carries `pathId`, `sectionId`, `topicId`, `title` and the stored `result`; cards carry `retry: true` on a retried question instead of `review` (review is P2); `AnswerResult` adds `answeredStep` and `retryAdded`. Until step 7, `CompletionResult` is `{ sessionId, kind, pathId, score, passed, correct, graded, crowns, crownGained, firstCompletion, unlocked, pathCompleted }`; Step 7 added `xp: { total, breakdown }`, `streak: { current, longest, extended }` and `dailyGoal: { xp, goal, metNow }`; achievements and gems join in phase 2. Note bodies are shown as plain text (line breaks kept), not Markdown.
 
 ```ts
 type SessionState = {
@@ -1255,10 +1259,10 @@ sequenceDiagram
 | Job | Trigger | What it does |
 |---|---|---|
 | `import.process` | queued (files > 512 KB) | Section 5.2; 3 attempts with backoff; on a crash the import → `failed` with `PROCESSING_ERROR` |
-| `streak.rollover` | every 15 min | Section 6.7 |
+| `streak.rollover` | every 15 min | Section 6.7 ✅ step 7 |
 | `notifications.dispatch` | every 15 min | Section 9 |
 | `notifications.weekly` | hourly on Mondays | Weekly summary for zones where it's 09:00 |
-| `sessions.expire` | every 10 min | Active sessions past `expires_at` → `abandoned` |
+| `sessions.expire` | every 10 min | Active sessions past `expires_at` → `abandoned` ✅ step 7 |
 | `imports.cleanup` | daily 03:00 UTC | Expire `ready_for_review` imports after 24 h; delete old files (section 5.5) |
 | `paths.cleanup` | daily | Delete drafts with no import after 30 days |
 | `users.purge` | daily | Hard-delete accounts soft-deleted more than 30 days ago |
@@ -1280,6 +1284,8 @@ Scheduling uses BullMQ repeatable jobs with a fixed `jobId`, so running several 
 Cache-aside pattern: on a miss, compute and store. If Redis is unavailable, the API falls back to the database (cache errors are logged, never returned to the user).
 
 ### 11.4 Transactions and concurrency
+
+- **Time zones:** every database session runs with `TimeZone=UTC` (`createPrismaClient` in `packages/db`). The pg driver adapter sends JS `Date`s as UTC clock time without an offset, so on a server in another zone every timestamp the app wrote was shifted by that offset while `now()` defaults were not (found in step 7 on a local Postgres in Asia/Kolkata).
 
 - Session answer: `INSERT … ON CONFLICT (session_id, step) DO NOTHING`. If a duplicate arrives (double tap or retry), the stored result is returned.
 - Session completion: `SELECT … FOR UPDATE` on the session row; a second request waits, then sees `completed` and returns the stored result.
@@ -1346,7 +1352,7 @@ When paths are exported as CSV (`/me/export`), every cell starting with `=`, `+`
 | `/puzzle/[sessionId]` | Puzzle player [P2] | yes |
 | `/paths` | My paths: make current, archive, restore, delete (with confirmation); share settings in P2 | yes |
 | `/library`, `/shared/[slug]` | Public library [P3], shared path page [P2] | no (copying needs login) |
-| `/profile` | Stats, activity heat map, achievements | yes |
+| `/profile` | Streak, longest streak, total XP, today vs goal, a 53-week activity heat map (with a table view); achievements in phase 2 | yes |
 | `/settings` | Profile, daily goal, reminders, hearts on/off, time zone, export, delete account | yes |
 | `/admin/reports` | Moderation queue | admin |
 
@@ -1558,7 +1564,7 @@ Each step ends in something that can be demonstrated.
 | 4 | CSV import ✅ done | `packages/shared/src/csv` with fixtures, upload/paste, issues + fix-it prompt, preview, confirm (draft paths only; re-import is P2) |
 | 5 | Path view ✅ done | Path tree API + winding-road UI, unlock logic, My paths page (switch, archive, restore, delete) |
 | 6 | Lesson player ✅ done | Session planner, grading, all 5 card types, feedback, completion screen, checkpoints, crowns and unlocks |
-| 7 | XP + streak + daily goal | XP events, daily activity, streak + rollover job, top bar, profile heat map |
+| 7 | XP + streak + daily goal ✅ done | XP events, daily activity, streak + rollover job, top bar, profile heat map |
 | 8 | Polish + launch | Pip animations and lines, landing page, PWA, Sentry/PostHog, Playwright suite |
 
 Then Phase 2, in this order: review (SM-2) → crowns + checkpoints polish → puzzles → achievements + gems + freezes → notifications → item editing + re-import → sharing by link. Phase 3: public library, ratings, moderation, leagues, JSON import, mobile app.

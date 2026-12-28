@@ -2,7 +2,7 @@
 
 import type { CompletionResult } from '@codequest/shared';
 import { Pip } from '@/components/pip/Pip';
-import { Button, HStack, VStack } from '@/components/ui';
+import { Button, HStack, ProgressBar, VStack } from '@/components/ui';
 
 function pipLine(r: CompletionResult): string {
   if (r.pathCompleted) return 'You finished the whole path! I am so proud of you!';
@@ -82,6 +82,8 @@ export function CompletionScreen({
         ) : null}
       </div>
 
+      <Rewards result={result} />
+
       {unlockedLesson || unlockedCheckpoint ? (
         <p className="rounded-xl border border-border bg-surface px-4 py-3 text-base text-primary">
           🔓{' '}
@@ -113,5 +115,43 @@ export function CompletionScreen({
         ) : null}
       </HStack>
     </VStack>
+  );
+}
+
+/** XP breakdown, streak and daily goal. Results stored before step 7 have none. */
+function Rewards({ result }: { result: CompletionResult }) {
+  const { xp, streak, dailyGoal } = result as Partial<CompletionResult>;
+  if (!xp || !streak || !dailyGoal) return null;
+  const goalPct = Math.min(100, Math.round((100 * dailyGoal.xp) / Math.max(dailyGoal.goal, 1)));
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-4">
+      <div className="flex flex-col gap-1">
+        <p className="text-lg font-bold text-primary">⚡ +{xp.total} XP</p>
+        <ul className="flex flex-col gap-0.5 text-sm text-secondary">
+          {xp.breakdown.map((line) => (
+            <li key={line.label} className="flex justify-between gap-4">
+              <span>{line.label}</span>
+              <span className="tabular-nums">+{line.amount}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="text-base text-primary">
+        🔥{' '}
+        {streak.extended
+          ? streak.current === 1
+            ? 'Day 1 of a new streak!'
+            : `${streak.current}-day streak! Keep it going tomorrow.`
+          : `${streak.current}-day streak · today already counts`}
+      </p>
+      <div className="flex flex-col gap-1">
+        <p className="text-sm text-primary">
+          {dailyGoal.metNow
+            ? '🎯 Daily goal reached!'
+            : `🎯 Daily goal: ${dailyGoal.xp}/${dailyGoal.goal} XP`}
+        </p>
+        <ProgressBar label="Daily goal" isLabelHidden value={goalPct} max={100} />
+      </div>
+    </div>
   );
 }

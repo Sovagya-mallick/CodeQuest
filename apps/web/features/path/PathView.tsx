@@ -7,6 +7,8 @@ import { Pip } from '@/components/pip/Pip';
 import { Banner, Button, Heading, HStack, ProgressBar, Text, VStack } from '@/components/ui';
 import { FullPageSpinner } from '@/features/auth/AuthShell';
 import { startSession } from '@/features/lesson/start';
+import { StatsBar } from '@/features/stats/StatsBar';
+import { useStats } from '@/features/stats/useStats';
 import { ApiError, api } from '@/lib/api';
 import { unitColor, waveOffset } from './unit-colors';
 
@@ -26,6 +28,7 @@ export function PathView({ pathId }: { pathId: string }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [selected, setSelected] = useState<Selected>(null);
   const nextRef = useRef<HTMLLIElement | null>(null);
+  const stats = useStats();
 
   useEffect(() => {
     let active = true;
@@ -84,6 +87,9 @@ export function PathView({ pathId }: { pathId: string }) {
   return (
     <VStack gap={6}>
       <div className="sticky top-0 z-10 -mx-4 border-b border-border bg-body/95 px-4 py-3 backdrop-blur">
+        <div className="mb-3">
+          <StatsBar stats={stats} />
+        </div>
         <HStack gap={3} justify="between" align="center" wrap="wrap">
           <VStack gap={1}>
             <Heading level={1}>{tree.path.subject}</Heading>
@@ -93,7 +99,7 @@ export function PathView({ pathId }: { pathId: string }) {
           </VStack>
           <HStack gap={2}>
             <Button label="My paths" variant="ghost" href="/paths" />
-            <Button label="Settings" variant="ghost" href="/settings" />
+            <Button label="Profile" variant="ghost" href="/profile" />
           </HStack>
         </HStack>
         <div className="mt-2">

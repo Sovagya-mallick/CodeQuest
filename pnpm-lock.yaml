@@ -151,6 +151,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@codequest/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@codequest/shared':
         specifier: workspace:*
         version: link:../../packages/shared

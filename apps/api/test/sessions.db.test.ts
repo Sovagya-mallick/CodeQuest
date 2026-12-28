@@ -353,4 +353,105 @@ describe.skipIf(!hasTestServices)('sessions (database)', () => {
     );
     expect(done.body).toMatchObject({ score: 50, passed: false, unlocked: [] });
   });
+
+  // ─── XP, streaks and the daily goal (step 7) ───────────────────────────────
+
+  const stats = async (token: string) =>
+    (await t.http.get('/api/v1/me/stats').set(auth(token)).expect(200)).body;
+
+  it('pays XP once, counts today for the streak and marks the daily goal', async () => {
+    const { token, sections, userId } = await learnerWithPath();
+    const state = await startLesson(token, sections[0]!.id);
+    const first = await play(token, state);
+    expect(first.body.xp).toEqual({
+      total: 20,
+      breakdown: [
+        { label: 'Lesson complete', amount: 10 },
+        { label: 'Accuracy 90%+', amount: 5 },
+        { label: 'Perfect lesson', amount: 5 },
+      ],
+    });
+    expect(first.body.streak).toEqual({ current: 1, longest: 1, extended: true });
+    expect(first.body.dailyGoal).toEqual({ xp: 20, goal: 20, metNow: true });
+
+    // A repeated /complete pays nothing more.
+    await t.http.post(`/api/v1/sessions/${state.id}/complete`).set(auth(token)).expect(200);
+    const s1 = await stats(token);
+    expect(s1).toMatchObject({
+      totalXp: 20,
+      todayXp: 20,
+      dailyGoalXp: 20,
+      streak: { current: 1, longest: 1, todayCounted: true, freezes: 0 },
+    });
+
+    // A failed lesson the same day: effort XP, no new streak day, goal already met.
+    const mcq = await prisma.item.findFirstOrThrow({
+      where: { sectionId: sections[1]!.id, type: { not: 'note' } },
+    });
+    const failed = await play(token, await startLesson(token, sections[1]!.id), [mcq.id]);
+    expect(failed.body).toMatchObject({
+      passed: false,
+      xp: { total: 3 },
+      streak: { current: 1, extended: false },
+      dailyGoal: { xp: 23, metNow: false },
+    });
+    const s2 = await stats(token);
+    expect(s2).toMatchObject({ totalXp: 23, todayXp: 23 });
+    const day = await prisma.dailyActivity.findFirstOrThrow({ where: { userId } });
+    expect(day).toMatchObject({ xp: 23, sessions: 2, goalMet: true });
+    expect(await prisma.xpEvent.count({ where: { userId } })).toBe(2);
+
+    const activity = await t.http
+      .get(`/api/v1/me/activity?from=${s2.today}&to=${s2.today}`)
+      .set(auth(token))
+      .expect(200);
+    expect(activity.body.days).toEqual([{ date: s2.today, xp: 23, goalMet: true }]);
+  });
+
+  it('extends a streak from yesterday, restarts after a gap, and hides a dead one', async () => {
+    const { token, sections, userId } = await learnerWithPath();
+    const { today } = await stats(token);
+    const shift = (n: number) => {
+      const d = new Date(`${today}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d;
+    };
+    await prisma.userStreak.create({
+      data: { userId, current: 4, longest: 6, lastCountedDate: shift(-1) },
+    });
+    expect((await stats(token)).streak).toMatchObject({
+      current: 4,
+      longest: 6,
+      todayCounted: false,
+    });
+    const done = await play(token, await startLesson(token, sections[0]!.id));
+    expect(done.body.streak).toEqual({ current: 5, longest: 6, extended: true });
+
+    await prisma.userStreak.update({
+      where: { userId },
+      data: { current: 9, longest: 9, lastCountedDate: shift(-3) },
+    });
+    expect((await stats(token)).streak).toMatchObject({ current: 0, longest: 9 });
+    const again = await play(token, await startLesson(token, sections[0]!.id));
+    expect(again.body.streak).toEqual({ current: 1, longest: 9, extended: true });
+  });
+
+  it('validates the activity range', async () => {
+    const { token } = await t.signup();
+    const bad = await t.http
+      .get('/api/v1/me/activity?from=2026-12-10&to=2026-12-01')
+      .set(auth(token))
+      .expect(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    const long = await t.http
+      .get('/api/v1/me/activity?from=2024-01-01&to=2026-12-01')
+      .set(auth(token))
+      .expect(400);
+    expect(long.body.error.code).toBe('RANGE_TOO_LONG');
+    await t.http
+      .get('/api/v1/me/activity?from=2026-01-01&to=2026-12-31')
+      .set(auth(token))
+      .expect(200);
+    await t.http.get('/api/v1/me/stats').expect(401);
+  });
 });

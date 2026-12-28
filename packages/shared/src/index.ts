@@ -3,6 +3,7 @@ export * from './api/imports.js';
 export * from './api/path-tree.js';
 export * from './api/paths.js';
 export * from './api/sessions.js';
+export * from './api/stats.js';
 export * from './common-passwords.js';
 export * from './constants.js';
 export * from './csv/index.js';
